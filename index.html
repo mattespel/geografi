@@ -154,11 +154,9 @@ var SUNSIZE  = 5.0;          // sun glow apparent size
 var SUNFADE  = 0.0;          // fade zone width at frame edge (0-1; higher = starts fading sooner)
 var SUNVIS   = 0.8;          // fraction of the sprite that is visibly bright (the outer part is nearly transparent)
 
-// City lights on the night side (points come from cities.js: window.GEO_CITIES = [[lat, lon, weight 0-1], ...])
-var LIGHTS_SRC = 'cities.js';
-var LIGHTS    = 2.0;         // overall brightness
-var LIGHT_KM  = 50;          // base glow radius in km (real city cores are ~20-50)
-var LIGHT_RES = 4096;        // texture width; 2048 is lighter on memory but softer
+// City lights on the night side: NASA Black Marble image (same equirectangular projection as the day textures)
+var NIGHT_TEXTURE = 'textures/earth_night.avif';   // if the file is missing there are simply no lights
+var LIGHTS = 1.0;            // brightness of the lights (raise for stronger glow, 0 = none)
 
 // Atmosphere glow
 var GLOWR    = 1.3;          // how far the glow can reach (1 = globe surface)
@@ -255,39 +253,10 @@ function subsolar(){
       lon = SUN_LON !== null ? SUN_LON : 15*(12 - h - eot/60);
   return { lat: lat, lon: ((lon+540)%360)-180 };
 }
-// City lights: a soft glow per city, painted into an equirectangular texture
-function lightsTex(){
-  var list = window.GEO_CITIES || [];
-  var W = list.length ? LIGHT_RES : 2, H = W / 2, c = document.createElement('canvas');   // 2x1 black texture if there is no cities.js
-  c.width = W; c.height = H;
-  var g = c.getContext('2d');
-  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  g.globalCompositeOperation = 'lighter';
-  var pxPerKm = W / 40075;
-
-  // Gaussian falloff with a tight core, built from many stops so there are no rings
-  var STOPS = [0, .15, .3, .45, .6, .8, 1];
-  function g2(x){ return Math.exp(-(x / .3) * (x / .3) / 2) * (1 - x * x * x * x); }
-
-  list.forEach(function(p){
-    var x = (p[1] + 180) / 360 * W, y = (90 - p[0]) / 180 * H, w = p[2],
-        r = LIGHT_KM * (0.5 + 0.7 * w) * pxPerKm,
-        a = 0.15 + 0.5 * w;
-    g.save();
-    g.translate(x, y);
-    g.scale(1 / Math.max(Math.cos(p[0] * R), 0.25), 1);
-    var gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
-    STOPS.forEach(function(st){
-      gr.addColorStop(st, 'rgba(255,' + Math.round(175 + 50 * g2(st)) + ',' +
-                          Math.round(90 + 60 * g2(st)) + ',' + (a * g2(st)).toFixed(3) + ')');
-    });
-    g.fillStyle = gr;
-    g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
-    g.restore();
-  });
-  var t = new THREE.CanvasTexture(c);
-  t.generateMipmaps = false;
-  t.minFilter = t.magFilter = THREE.LinearFilter;
+// 1x1 black texture used until (or unless) the night texture has loaded
+function blackTex(){
+  var t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  t.needsUpdate = true;
   return t;
 }
 
@@ -350,7 +319,7 @@ function createGlobe(host, onPlace){
 
   var sunLocal = vec(subsolar().lat, subsolar().lon);
   var sunU = { value: sunLocal.clone() }, nightU = { value: NIGHT };
-  var lightsU = { value: lightsTex() }, lightStrU = { value: LIGHTS };
+  var lightsU = { value: blackTex() }, lightStrU = { value: LIGHTS };
   var mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   mat.onBeforeCompile = function(sh){
     sh.uniforms.sunDir = sunU; sh.uniforms.night = nightU;
@@ -520,6 +489,13 @@ function createGlobe(host, onPlace){
     });
   }
   loadTex();
+
+  // Night-side lights: loaded in the background so the globe appears as fast as before
+  new THREE.TextureLoader().load(NIGHT_TEXTURE, function(t){
+    t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+    t.anisotropy = ren.capabilities.getMaxAnisotropy();
+    lightsU.value = t; kick();
+  });
 
   function dot(lat, lon, col, size, opacity){
     var m = new THREE.Mesh(unitSphere, new THREE.MeshBasicMaterial({ color:col, transparent:opacity<1, opacity:opacity }));
@@ -918,18 +894,10 @@ function boot(){
   }
 }
 
-function withCities(){
-  if(window.GEO_CITIES) return boot();
-  var c = document.createElement('script');
-  c.src = LIGHTS_SRC;
-  c.onload = c.onerror = boot;           // a missing file just means no city lights
-  document.head.appendChild(c);
-}
-
 (function loadThree(){
-  if(window.THREE) return withCities();
+  if(window.THREE) return boot();
   var s = document.createElement('script');
-  s.src = THREE_SRC; s.onload = withCities;
+  s.src = THREE_SRC; s.onload = boot;
   s.onerror = function(){ fail('Fil saknas', 'Kunde inte ladda ' + THREE_SRC + ' från den här mappen.'); };
   document.head.appendChild(s);
 })();
