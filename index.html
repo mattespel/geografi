@@ -1,75 +1,139 @@
-
 <!DOCTYPE html>
 <html lang="sv">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vad vill du öva på?</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background: #f4f6fa;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            margin: 0;
-        }
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jordglobsquiz</title>
+<style>
+:root{--bg:#04070d;--panel:#16293a;--ink:#eef3f6;--dim:#93a8b6;--line:#2a4256;--guess:#d1432b;--truth:#1c8a5a;--gold:#ffd24a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+#geo{position:fixed;inset:0;touch-action:none;-webkit-user-select:none;user-select:none}
+#geo canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+.top,.bottom{position:fixed;left:0;right:0;padding:14px 18px;pointer-events:none;display:flex;gap:12px;z-index:2}
+.top{top:0;padding-top:calc(14px + env(safe-area-inset-top,0px));justify-content:space-between;align-items:flex-start}
+.bottom{bottom:0;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px));flex-direction:column;align-items:center}
+.city{font-family:Georgia,"Times New Roman",serif;font-size:clamp(1.5rem,5vw,2.4rem);line-height:1.1;margin:0}
+.city,.sub,.count{text-shadow:0 1px 3px #000,0 0 12px rgba(0,0,0,.8)}
+.sub{color:var(--dim);font-size:.95rem;margin-top:4px}
+.count{color:var(--dim);font-size:.95rem;white-space:nowrap;text-align:right}
+#msg{min-height:2.6em;text-align:center;font-size:1.05rem;color:#fff;line-height:1.35;text-shadow:0 1px 3px #000,0 0 12px #000}
+.bottom{padding-top:56px}
+#timer{font-variant-numeric:tabular-nums;color:var(--ink);font-size:1.1rem;margin-top:2px}
+#msg b{color:var(--ink);font-size:1.25rem}
+.g{color:var(--guess)}.t{color:var(--truth)}
+button{pointer-events:auto;font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 28px;background:var(--gold);color:#1a1400;cursor:pointer;min-width:200px}
+button:disabled{background:var(--line);color:var(--dim);cursor:default}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.tools{display:flex;justify-content:flex-end;gap:8px;margin-bottom:8px}
+button.icon{min-width:0;width:34px;height:34px;padding:0;display:grid;place-items:center;border-radius:50%;
+  background:rgba(14,26,36,.55);color:var(--ink);border:1px solid var(--line);opacity:.65;transition:opacity .15s,border-color .15s}
+button.icon:hover,button.icon:focus-visible{opacity:1;border-color:var(--dim)}
+button.icon[aria-pressed="false"]{color:var(--dim)}
+button.icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button.icon .slash{display:none}
+button.icon[aria-pressed="false"] .slash{display:block}
+button.icon[aria-pressed="false"] .wave{display:none}
+@media (pointer:coarse){button.icon{width:40px;height:40px}}
+#end,#menu{position:fixed;inset:0;z-index:5;background:rgba(10,20,30,.94);display:none;overflow:auto;padding:24px 18px}
+#end.on,#menu.on{display:block}
+body.ov .top,body.ov .bottom{visibility:hidden}   /* no ghost text behind the menu / results */
+.card{max-width:560px;margin:0 auto}
+.card h2{font-family:Georgia,serif;font-size:2rem;margin:.2em 0 .6em}
+.lead{color:var(--dim);margin:-.3em 0 1.4em}
+.stats{display:flex;gap:28px;flex-wrap:wrap;margin-bottom:20px}
+.stats div{font-size:.9rem;color:var(--dim)}
+.stats strong{display:block;font-size:2rem;color:var(--ink);font-family:Georgia,serif}
+table{width:100%;border-collapse:collapse;margin-bottom:22px;font-size:.95rem}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:500}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.ok{color:#4cc790}.no{color:#e8806b}
+.stats strong.ok{color:#4cc790}.stats strong.no{color:#e8806b}
+.actions{display:flex;gap:12px;position:sticky;bottom:0;margin:0 -18px;padding:12px 18px calc(12px + env(safe-area-inset-bottom,0px));background:rgba(10,20,30,.94)}
+.actions button{flex:1;min-width:0;padding-left:12px;padding-right:12px}
 
-        .container {
-            text-align: center;
-            padding: 20px;
-        }
-
-        h1 {
-            color: #263248;
-            margin-bottom: 40px;
-        }
-
-        .choices {
-            display: flex;
-            gap: 20px;
-            justify-content: center;
-            flex-wrap: wrap;
-        }
-
-        .choice {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            width: 200px;
-            height: 160px;
-            background: white;
-            border-radius: 16px;
-            text-decoration: none;
-            color: #263248;
-            font-size: 24px;
-            font-weight: bold;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
-            transition: transform 0.2s, box-shadow 0.2s;
-        }
-
-        .choice:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 8px 20px rgba(0,0,0,0.12);
-        }
-    </style>
+/* menu */
+#menu .card{max-width:760px}
+#modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
+button.opt{display:block;width:100%;text-align:left;
+  background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:10px 14px;font-weight:500}
+button.opt:hover{border-color:var(--gold)}
+button.opt.quick{background:var(--gold);color:#1a1400;border-color:var(--gold);grid-column:1/-1}
+button.opt .name{font-size:1rem;font-weight:700}
+button.opt .desc{display:block;font-size:.8rem;opacity:.75;font-weight:400;margin-top:1px}
+button.opt .num{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:.85rem;opacity:.7}
+.row{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.mast{display:flex;align-items:center;gap:10px;margin-top:7px;font-size:.8rem}
+.mast .bar{flex:1;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.mast .bar i{display:block;height:100%;background:#4cc790}
+.mast span{min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums;opacity:.85}
+button.opt.quick .mast .bar{background:rgba(0,0,0,.2)}
+button.opt.quick .mast .bar i{background:#1a1400}
+.level{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin-bottom:18px}
+.level-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.level-head b{font-size:1.1rem}
+.level-desc{color:var(--dim);font-size:.85rem;margin:2px 0 10px}
+.level input{width:100%;margin:0;accent-color:var(--gold)}
+.level-ends{display:flex;justify-content:space-between;color:var(--dim);font-size:.85rem;margin-top:4px}
+button.opt:disabled{background:var(--panel);color:var(--dim);border-color:var(--line);opacity:.5}
+.mast.gold .bar i{background:var(--gold)}
+.mast.gold span{color:var(--gold);font-weight:700}
+button.opt.quick .mast.gold .bar i{background:#1a1400}
+button.opt.quick .mast.gold span{color:#1a1400}
+.gold-note{display:none;color:var(--gold);font-weight:600;margin:-6px 0 18px}
+.divider{height:1px;background:var(--line);grid-column:1/-1;margin:2px 0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
 </head>
 <body>
+<div id="geo"></div>
 
-    <div class="container">
-        <h1>Vad vill du öva på?</h1>
+<div class="top">
+  <div><h1 class="city" id="city">Laddar…</h1><div class="sub" id="hint"></div></div>
+  <div class="count"><div class="tools">
+      <button id="sunBtn" class="icon" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/><path class="slash" d="M3 3l18 18"/></svg></button>
+      <button id="muteBtn" class="icon" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path class="wave" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path class="slash" d="M3 3l18 18"/></svg></button>
+    </div><div id="count"></div><div id="timer">0:00</div></div>
+</div>
+<div class="bottom">
+  <div id="msg">Dra för att snurra, nyp eller scrolla för att zooma, tryck för att sätta din nål.</div>
+  <button id="btn" disabled title="Mellanslag eller Enter">Kontrollera svar</button>
+</div>
 
-        <div class="choices">
-            <a href="countries/index.html" class="choice">
-                Länder
-            </a>
+<div id="menu"><div class="card">
+  <h2>Jordglobsquiz</h2>
+  <p class="lead">Välj svårighet och vad du vill öva på. Staplarna visar hur väl du behärskar städerna.</p>
+  <div class="level">
+    <div class="level-head"><span>Svårighet</span><b id="levelName"></b></div>
+    <div class="level-desc" id="levelDesc"></div>
+    <input type="range" id="level" min="0" max="2" step="1" aria-label="Svårighet, från lätt till svårt">
+    <div class="level-ends"><span>Lätt</span><span>Svårt</span></div>
+  </div>
+  <div id="modes"></div>
+</div></div>
 
-            <a href="cities/index.html" class="choice">
-                Huvudstäder
-            </a>
-        </div>
-    </div>
+<div id="end"><div class="card">
+  <h2 id="rTitle">Resultat</h2>
+  <div class="stats">
+    <div><strong id="rScore"></strong>inom 100 km</div>
+    <div><strong id="rAcc"></strong>träffsäkerhet</div>
+    <div><strong id="rTime"></strong>tid</div>
+    <div><strong id="rAvg"></strong>genomsnittligt avstånd</div>
+    <div><strong id="rMast"></strong>behärskning (<span id="rMastRange"></span>)</div>
+  </div>
+  <div id="rGold" class="gold-note"></div>
+  <table><thead><tr><th>Plats</th><th class="n">Avstånd</th><th class="n">Träff</th></tr></thead><tbody id="rRows"></tbody></table>
+  <div class="actions">
+    <button id="again">Spela igen</button>
+    <button id="toMenu" class="ghost">Till menyn</button>
+  </div>
+</div></div>
 
+<script src="js/platser.js"></script>
+<script src="js/stars.js"></script>
+<script src="js/constellations.js"></script>
+<script src="game.js"></script>
 </body>
 </html>
