@@ -146,7 +146,7 @@ button.opt.quick .mast.gold span{color:#1a1400}
 
 /* ---------- 1. SETTINGS ---------- */
 var R = Math.PI / 180;
-var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 1.5, MARKER = 0.8;
+var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 2, MARKER = 0.8;
 // Day / night shading and sun glow
 var NIGHT    = 0.15;          // night-side brightness (1 = no shading)
 var SUN_LON  = null;         // null = real UTC time of day; or fixed longitude, e.g. 0
@@ -540,8 +540,8 @@ function createGlobe(host, onPlace){
   var dx = wrap(G.dragRot.y - globe.rotation.y);
   var dy = G.dragRot.x - globe.rotation.x;
 
-  globe.rotation.y += dx * 0.44;
-  globe.rotation.x += dy * 0.44;
+  globe.rotation.y += dx * 0.33;
+  globe.rotation.x += dy * 0.33;
 
   if(Math.abs(dx) + Math.abs(dy) < 0.001){
     globe.rotation.y = G.dragRot.y;
