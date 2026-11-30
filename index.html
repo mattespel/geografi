@@ -146,7 +146,7 @@ button.opt.quick .mast.gold span{color:#1a1400}
 
 /* ---------- 1. SETTINGS ---------- */
 var R = Math.PI / 180;
-var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 2, MARKER = 0.8;
+var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 1.5, MARKER = 0.8;
 // Day / night shading and sun glow
 var NIGHT    = 0.15;          // night-side brightness (1 = no shading)
 var SUN_LON  = null;         // null = real UTC time of day; or fixed longitude, e.g. 0
@@ -160,7 +160,7 @@ var SUNVIS   = 0.8;          // fraction of the sprite that is visibly bright (t
 var STAR_RADIUS = 500;       // distance from globe centre. Far away, so zooming barely shifts them. Must be below the camera's far plane (CAM_FAR)
 var STAR_MAGLIM = 6.0;       // show stars at least this bright (stars.js holds everything down to 6.0; a lower number shows fewer stars)
 var STAR_MIN_PX = 3.0;       // size of the faintest stars in CSS pixels (much smaller and they flicker while the globe is dragged)
-var STAR_MAX_PX = 9.0;       // size cap for the brightest stars
+var STAR_MAX_PX = 12.0;       // size cap for the brightest stars
 var STAR_GROW   = 0.6;       // extra size per magnitude brighter than 6
 var STAR_FAINT  = 0.40;      // brightness of a magnitude-6 star (0-1)
 var STAR_STEP   = 0.18;      // extra brightness per magnitude brighter (full brightness at about magnitude 2.7)
