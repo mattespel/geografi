@@ -41,8 +41,8 @@ var SUNREACH = 60;           // how tightly the sun's influence is focused (high
 var COL_LINE = 0x9fd0ff, COL_SKY = 0x4f8fd0, COL_SUN = 0xffa040;
 var NIGHTGLOW = 0.04;        // limb glow brightness on the side facing away from the sun (0 = none, 1 = same as day side)
 var FIT = 0.7, TANH = Math.tan(17.5 * R);
-var TEXTURE_SRC = 'earth.avif', THREE_SRC = 'three.min.js';
-var TEXTURE_MONTHLY = true;  // true: load textures/earth_01.avif … earth_12.avif for the current month (TEXTURE_SRC is the fallback if that file is missing)
+var THREE_SRC = 'three.min.js';
+var TEXTURE_MONTHLY = true;  // true: load textures/earth_01.avif … earth_12.avif for the current month
 var TEXTURE_DIR = 'textures/';
 var COL_GUESS = 0xd1432b, COL_TRUTH = 0x1c8a5a, COL_ARC = 0xffd24a;
 
@@ -261,7 +261,7 @@ function buildStars(pxRatio){
 
 function textureList(){
   var m = ('0' + (new Date().getMonth() + 1)).slice(-2);
-  return TEXTURE_MONTHLY ? [TEXTURE_DIR + 'earth_' + m + '.avif', TEXTURE_SRC] : [TEXTURE_SRC];
+  return TEXTURE_MONTHLY ? [TEXTURE_DIR + 'earth_' + m + '.avif'];
 }
 function fullUrl(p){ try{ return new URL(p, location.href).href; }catch(e){ return p; } }
 function shuffle(a){
@@ -473,9 +473,8 @@ function createGlobe(host, onPlace){
         (im.width > max ? ' (it will be scaled down)' : ''));
       cv.style.transition = 'opacity .25s'; cv.style.opacity = 1; kick();
     }, undefined, function(){
-      if(i + 1 < list.length) return loadTex(i + 1);   // e.g. this month's file is missing: use the default texture
+      if(i + 1 < list.length) return loadTex(i + 1);   // e.g. this month's file is missing
       mat.color.set(0x9fc3d6); cv.style.opacity = 1; kick();
-      $('msg').textContent = 'Kunde inte ladda ' + fullUrl(TEXTURE_SRC) + ' (filen saknas, har fel namn eller kan inte öppnas av webbläsaren).';
     });
   }
   loadTex();
