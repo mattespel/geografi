@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Jordglobsquiz</title>
 <style>
-:root{--bg:#0e1a24;--panel:#16293a;--ink:#eef3f6;--dim:#93a8b6;--line:#2a4256;--guess:#d1432b;--truth:#1c8a5a;--gold:#ffd24a}
+:root{--bg:#04070d;--panel:#16293a;--ink:#eef3f6;--dim:#93a8b6;--line:#2a4256;--guess:#d1432b;--truth:#1c8a5a;--gold:#ffd24a}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
 #geo{position:fixed;inset:0;touch-action:none;-webkit-user-select:none;user-select:none}
@@ -93,7 +93,6 @@ button.opt.quick .mast.gold span{color:#1a1400}
 <div class="top">
   <div><h1 class="city" id="city">Laddar…</h1><div class="sub" id="hint"></div></div>
   <div class="count"><div class="tools">
-      <button id="moonBtn" class="icon" title="Visa månen och solens ljus" aria-label="Visa månen och solens ljus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
       <button id="sunBtn" class="icon" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/><path class="slash" d="M3 3l18 18"/></svg></button>
       <button id="muteBtn" class="icon" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path class="wave" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path class="slash" d="M3 3l18 18"/></svg></button>
     </div><div id="count"></div><div id="timer">0:00</div></div>
@@ -133,11 +132,12 @@ button.opt.quick .mast.gold span{color:#1a1400}
 </div></div>
 
 <script src="platser.js"></script>
+<script src="stars.js"></script>
 <script>
 /* ==========================================================================
    GLOBE QUIZ  (standalone version of the Anki globe card)
    Needs, in the same folder as this file:
-     three.min.js, earth.avif, platser.js
+     three.min.js, earth.avif, platser.js, stars.js
    Structure:
      1. SETTINGS   2. QUESTIONS   3. HELPERS   4. GLOBE ENGINE   5. MENU & GAME
    ========================================================================== */
@@ -148,26 +148,30 @@ button.opt.quick .mast.gold span{color:#1a1400}
 var R = Math.PI / 180;
 var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 3, MARKER = 0.8;
 // Day / night shading and sun glow
-var NIGHT    = 0.4;          // night-side brightness (1 = no shading)
+var NIGHT    = 0.15;          // night-side brightness (1 = no shading)
 var SUN_LON  = null;         // null = real UTC time of day; or fixed longitude, e.g. 0
 var SUNDIST  = 12;           // sun distance from globe centre
 var SUNSIZE  = 5.0;          // sun glow apparent size
 var SUNFADE  = 0.0;          // fade zone width at frame edge (0-1; higher = starts fading sooner)
 var SUNVIS   = 0.8;          // fraction of the sprite that is visibly bright (the outer part is nearly transparent)
 
+// Stars (stars.js). They sit on the celestial sphere in the globe's own frame, so they turn with the globe
+// and stay in the right place relative to the sun.
+var STAR_RADIUS = 500;       // distance from globe centre. Far away, so zooming barely shifts them. Must be below the camera's far plane (CAM_FAR)
+var STAR_MAGLIM = 6.0;       // show stars at least this bright (stars.js holds everything down to 6.0; a lower number shows fewer stars)
+var STAR_MIN_PX = 3.0;       // size of the faintest stars in CSS pixels (much smaller and they flicker while the globe is dragged)
+var STAR_MAX_PX = 9.0;       // size cap for the brightest stars
+var STAR_GROW   = 0.6;       // extra size per magnitude brighter than 6
+var STAR_FAINT  = 0.40;      // brightness of a magnitude-6 star (0-1)
+var STAR_STEP   = 0.18;      // extra brightness per magnitude brighter (full brightness at about magnitude 2.7)
+var STAR_BRIGHT = 1.0;       // overall brightness multiplier
+var STAR_COLOR  = 0.5;       // 0 = all stars white, 1 = full star colours
+var CAM_FAR     = 1000;      // camera far plane
+
 // City lights on the night side: NASA Black Marble image (same equirectangular projection as the day textures)
 var NIGHT_TEXTURE = 'textures/earth_night.avif';   // if the file is missing there are simply no lights
 var LIGHTS = 1.0;            // brightness of the lights (raise for stronger glow, 0 = none)
 var NIGHT_BLACK = 0.07;      // ignore night-image pixels darker than this (0-1), so a not-quite-black ocean (e.g. #04060f) adds no tint
-
-// Moon: a third globe that follows the Earth, in the real direction for today's date and lit by the same sun
-var MOON_ON      = true;
-var MOON_TEXTURE = 'textures/moon.avif';
-var MOON_DIST    = 2.8;      // distance from the Earth's centre in Earth radii (real: ~60, squeezed so Earth and Moon fit on screen together)
-var MOON_R       = 0.3;      // radius in Earth radii (real: 0.27)
-var MOON_NIGHT   = 0.05;     // brightness of the unlit side (a little "earthshine"; 1 = no shading)
-var MOON_LON0    = 0;        // degrees. If your texture's centre is NOT the side facing Earth, try 180
-var MOON_ZMAX    = 14;       // farthest zoom while the "show the Moon" view is open
 
 // Atmosphere glow
 var GLOWR    = 1.3;          // how far the glow can reach (1 = globe surface)
@@ -238,8 +242,7 @@ var CITIES = window.PLATSER || [];
 /* ---------- 3. HELPERS ---------- */
 function $(id){ return document.getElementById(id); }
 function clamp(x, lo, hi){ return Math.max(lo, Math.min(hi, x)); }
-var zLimit = MAXZ;       // normally MAXZ; the Moon view raises it so the Earth and Moon fit together
-function clampZ(z){ return clamp(z, MINZ, zLimit); }
+function clampZ(z){ return clamp(z, MINZ, MAXZ); }
 function clampTilt(x){ return clamp(x, -MAXTILT, MAXTILT); }
 function wrap(x){ while(x > Math.PI) x -= 2*Math.PI; while(x < -Math.PI) x += 2*Math.PI; return x; }
 function vec(lat, lon, r){
@@ -257,8 +260,8 @@ function slerp(p, q, w, t){
 }
 function rotationFor(p){ return { y: -Math.PI/2 - p.lon*R, x: clampTilt(p.lat*R) }; }
 function fitZ(th){ th = Math.max(th, 0.04); return clampZ(Math.cos(th) + Math.sin(th)/(FIT*TANH)); }
-function subsolar(t){
-  var now = t || new Date(), N = (now - Date.UTC(now.getUTCFullYear(),0,1))/864e5 + 1,
+function subsolar(){
+  var now = new Date(), N = (now - Date.UTC(now.getUTCFullYear(),0,1))/864e5 + 1,
       lat = -23.44*Math.cos(2*Math.PI/365*(N+10)), B = 2*Math.PI*(N-81)/364,
       eot = 9.87*Math.sin(2*B) - 7.53*Math.cos(B) - 1.5*Math.sin(B),
       h = now.getUTCHours() + now.getUTCMinutes()/60 + now.getUTCSeconds()/3600,
@@ -273,26 +276,6 @@ function blackTex(){
 }
 
 // Soft radial sun glow built from smooth falloffs (no gradient stops, so no visible rings)
-function wrapDeg(x){ return ((x + 180) % 360 + 360) % 360 - 180; }
-
-// Where the Moon is, in the same Earth-fixed frame as the sun: sub-lunar point {lat, lon}, distance (Earth radii),
-// and the direction of the ecliptic north pole {eclLat, eclLon} (used to orient the Moon's globe)
-function moonNow(t){
-  var now = t || new Date(), jd = now.getTime()/864e5 + 2440587.5, T = (jd - 2451545)/36525, d = jd - 2451545;
-  function s(a){ return Math.sin(a*R); } function c(a){ return Math.cos(a*R); }
-  // Low-precision lunar position (Astronomical Almanac): ecliptic longitude, latitude and parallax, accurate to ~0.3°
-  var lam = 218.32 + 481267.881*T + 6.29*s(135.0 + 477198.87*T) - 1.27*s(259.3 - 413335.36*T) + 0.66*s(235.7 + 890534.22*T)
-          + 0.21*s(269.9 + 954397.74*T) - 0.19*s(357.5 + 35999.05*T) - 0.11*s(186.5 + 966404.03*T),
-      bet = 5.13*s(93.3 + 483202.02*T) + 0.28*s(228.2 + 960400.89*T) - 0.28*s(318.3 + 6003.15*T) - 0.17*s(217.6 - 407332.21*T),
-      par = 0.9508 + 0.0518*c(135.0 + 477198.87*T) + 0.0095*c(259.3 - 413335.36*T) + 0.0078*c(235.7 + 890534.22*T) + 0.0028*c(269.9 + 954397.74*T),
-      cb = c(bet), l = cb*c(lam), m = 0.9175*cb*s(lam) - 0.3978*s(bet), n = 0.3978*cb*s(lam) + 0.9175*s(bet),
-      raM = Math.atan2(m, l)/R, decM = Math.asin(n)/R,
-      // The Sun's right ascension: the Moon is placed relative to the sun longitude used for the lighting, so phases always agree with it
-      L = 280.460 + 0.9856474*d, g = 357.528 + 0.9856003*d, lamS = L + 1.915*s(g) + 0.020*s(2*g),
-      raS = Math.atan2(0.9175*s(lamS), c(lamS))/R, ss = subsolar(now);
-  return { lat: decM, lon: ss.lon + wrapDeg(raM - raS), dist: 1/Math.sin(par*R),
-           eclLat: 90 - 23.44, eclLon: ss.lon + wrapDeg(270 - raS) };
-}
 function glowTex(){
   var N = 256, data = new Uint8Array(N * N * 4);
   for(var j = 0; j < N; j++){
@@ -322,6 +305,83 @@ function glowTex(){
   tex.needsUpdate = true;
   return tex;
 }
+
+// --- Stars ---
+// Right ascension of the sun right now, in degrees (the sun's place among the stars)
+function sunRA(){
+  var d = Date.now()/864e5 + 2440587.5 - 2451545.0,                    // days since J2000
+      L = 280.460 + 0.9856474*d, g = (357.528 + 0.9856003*d)*R,
+      lam = (L + 1.915*Math.sin(g) + 0.020*Math.sin(2*g))*R,           // sun's ecliptic longitude
+      eps = (23.439 - 0.0000004*d)*R;
+  return Math.atan2(Math.cos(eps)*Math.sin(lam), Math.cos(lam))/R;
+}
+// A star with right ascension ra is straight overhead at longitude ra + skyTurn(). Tied to subsolar(), so the sun
+// always sits in the right constellation (also when SUN_LON is fixed).
+function skyTurn(){ return subsolar().lon - sunRA(); }
+
+// Colour from the B-V index: approximate blackbody temperature -> RGB, then blended toward white by STAR_COLOR
+function starColor(bv){
+  var T = 4600*(1/(0.92*bv + 1.7) + 1/(0.92*bv + 0.62)),
+      t = clamp(T, 1000, 40000)/100,
+      r = t <= 66 ? 255 : 329.698727446*Math.pow(t - 60, -0.1332047592),
+      g = t <= 66 ? 99.4708025861*Math.log(t) - 161.1195681661 : 288.1221695283*Math.pow(t - 60, -0.0755148492),
+      b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231*Math.log(t - 10) - 305.0447927307;
+  return [r, g, b].map(function(x){ return 1 + (clamp(x, 0, 255)/255 - 1)*STAR_COLOR; });
+}
+
+// One Points object with every star (a single draw call). Returns null if stars.js is missing or empty.
+function buildStars(pxRatio){
+  var S = window.STARS, i, k = 0, n = 0;
+  if(!S || S.length < 4) return null;
+  for(i = 0; i < S.length; i += 4) if(S[i+2]/10 <= STAR_MAGLIM) n++;
+  if(!n) return null;
+  var pos = new Float32Array(n*3), col = new Float32Array(n*3), size = new Float32Array(n), alpha = new Float32Array(n);
+  for(i = 0; i < S.length; i += 4){
+    var m = S[i+2]/10; if(m > STAR_MAGLIM) continue;
+    var v = vec(S[i+1]/100, S[i]/100, STAR_RADIUS), c = starColor(S[i+3]/10);
+    pos[3*k] = v.x; pos[3*k+1] = v.y; pos[3*k+2] = v.z;
+    col[3*k] = c[0]; col[3*k+1] = c[1]; col[3*k+2] = c[2];
+    size[k]  = clamp(STAR_MIN_PX + (6 - m)*STAR_GROW, STAR_MIN_PX, STAR_MAX_PX);
+    alpha[k] = clamp((STAR_FAINT + (6 - m)*STAR_STEP)*STAR_BRIGHT, 0, 1);
+    k++;
+  }
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aCol',     new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aSize',    new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aAlpha',   new THREE.BufferAttribute(alpha, 1));
+  var pts = new THREE.Points(geo, new THREE.ShaderMaterial({
+    uniforms: { pxRatio: { value: pxRatio } },
+    vertexShader:
+      'attribute vec3 aCol;\n' +
+      'attribute float aSize;\n' +
+      'attribute float aAlpha;\n' +
+      'uniform float pxRatio;\n' +
+      'varying vec3 vCol;\n' +
+      'varying float vA;\n' +
+      'void main(){\n' +
+      '  vCol = aCol; vA = aAlpha;\n' +
+      '  gl_PointSize = aSize * pxRatio;\n' +
+      '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n' +
+      '}',
+    fragmentShader:
+      'varying vec3 vCol;\n' +
+      'varying float vA;\n' +
+      'void main(){\n' +
+      '  float d = length(gl_PointCoord - 0.5) * 2.0;\n' +               // 0 at the centre, 1 at the sprite edge
+      '  if(d > 1.0) discard;\n' +
+      '  float a = exp(-d * d * 3.2) * (1.0 - smoothstep(0.7, 1.0, d));\n' +   // soft round dot, exactly 0 at the edge
+      '  gl_FragColor = vec4(vCol, a * vA);\n' +
+      '}',
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false   // depth test stays on, so the globe hides stars behind it
+  }));
+  pts.frustumCulled = false;
+  var sky = new THREE.Group();
+  sky.rotation.y = skyTurn()*R;     // turning about the polar axis by t adds t to every longitude
+  sky.add(pts);
+  return sky;
+}
+
 function textureList(){
   var m = ('0' + (new Date().getMonth() + 1)).slice(-2);
   return TEXTURE_MONTHLY ? [TEXTURE_DIR + 'earth_' + m + '.avif', TEXTURE_SRC] : [TEXTURE_SRC];
@@ -346,7 +406,7 @@ function createGlobe(host, onPlace){
   ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAXDPR));
   var cv = ren.domElement; cv.style.opacity = 0; host.appendChild(cv);
 
-  var sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(35, 1, 0.05, 50);
+  var sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(35, 1, 0.05, CAM_FAR);
   cam.position.z = DEFZ;
 
   var sunLocal = vec(subsolar().lat, subsolar().lon);
@@ -377,6 +437,10 @@ function createGlobe(host, onPlace){
   };
   var globe = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), mat);
   sc.add(globe);
+
+  // Stars: children of the globe, so they turn with it exactly like the sun does
+  var stars = buildStars(ren.getPixelRatio());
+  if(stars) globe.add(stars);
 
   // Atmosphere: thin bright limb line + soft halo, warm and strong near the sun
   var glowSunDir = { value: new THREE.Vector3() }, glowSunPos = { value: new THREE.Vector3() },   // updated every frame
@@ -437,45 +501,6 @@ function createGlobe(host, onPlace){
   }));
   sun.scale.set(SUNSIZE, SUNSIZE, 1); sc.add(sun);
 
-  // Moon: a child of the globe, so it rides along when the globe is turned (like the sun, it stays put relative to the Earth)
-  var moon = null, moonInfo = null,
-      moonSunU = { value: new THREE.Vector3(1, 0, 0) }, moonNightU = { value: MOON_NIGHT };
-  function placeMoon(){
-    if(!moon) return;
-    var st = moonNow(), dir = vec(st.lat, st.lon),
-        e = dir.clone().negate(),                                              // from the Moon towards the Earth
-        n = vec(st.eclLat, st.eclLon); n.addScaledVector(e, -n.dot(e)).normalize();   // ecliptic north, made perpendicular to e
-    // Orient the Moon's globe: its texture centre (+X) faces the Earth (tidal locking) and its north pole (+Y) points to ecliptic north
-    var q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(e, n, e.clone().cross(n)))
-              .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), MOON_LON0 * R));
-    moonInfo = st;
-    moon.position.copy(dir).multiplyScalar(MOON_DIST * st.dist / 60.27);       // real distance varies ±6 %, kept in proportion
-    moon.quaternion.copy(q);
-    moonSunU.value.copy(sunLocal).applyQuaternion(q.clone().conjugate());      // the sun's direction in the Moon's own frame
-  }
-  if(MOON_ON){
-    var moonMat = new THREE.MeshBasicMaterial({ color: 0xbbbbbb });            // plain grey until the texture arrives
-    moonMat.onBeforeCompile = function(sh){
-      sh.uniforms.sunDir = moonSunU; sh.uniforms.night = moonNightU;
-      sh.vertexShader = sh.vertexShader
-        .replace('void main() {', 'varying vec3 vObjN;\nvoid main() {')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjN=normalize(position);');
-      sh.fragmentShader = sh.fragmentShader
-        .replace('void main() {', 'varying vec3 vObjN;\nuniform vec3 sunDir;\nuniform float night;\nvoid main() {')
-        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' +
-          // no atmosphere on the Moon: a short, fairly sharp edge between lit and unlit
-          'gl_FragColor.rgb*=mix(night,1.0,smoothstep(0.0,0.12,dot(normalize(vObjN),sunDir)));');
-    };
-    moon = new THREE.Mesh(new THREE.SphereGeometry(MOON_R, 64, 48), moonMat);
-    globe.add(moon);
-    placeMoon();
-    new THREE.TextureLoader().load(MOON_TEXTURE, function(t){                  // loaded once, then cached by the browser
-      t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
-      t.anisotropy = ren.capabilities.getMaxAnisotropy();
-      moonMat.color.set(0xffffff); moonMat.map = t; moonMat.needsUpdate = true; kick();
-    });
-  }
-
   var unitSphere = new THREE.SphereGeometry(1,16,12), ray = new THREE.Raycaster();
 
   G.home = function(){
@@ -495,7 +520,6 @@ function createGlobe(host, onPlace){
 
   // Between questions: a region game glides to its region; a global game stays where it is and just zooms out
   G.resetView = function(view){
-    zLimit = MAXZ;
     G.target = null;
     if(view){ G.target = rotationFor(view); G.camZ = view.z; }
     else G.camZ = DEFZ;
@@ -616,40 +640,17 @@ function createGlobe(host, onPlace){
     lightStrU.value = on ? LIGHTS : 0;       // city lights
     nightGlowU.value = on ? NIGHTGLOW : 1;   // atmosphere: even all round when the sun is off
     sunAmtU.value = on ? 1 : 0;              // atmosphere: no warm patch near the sun
-    moonNightU.value = on ? MOON_NIGHT : 1;  // Moon: evenly lit
     kick();
-  };
-
-  // Move the sun to where it is right now (called for every new question, so a long-open page never drifts far)
-  G.updateSun = function(){
-    var ss = subsolar();
-    sunLocal.copy(vec(ss.lat, ss.lon));
-    sunU.value.copy(sunLocal);
-    placeMoon();
-    kick();
-  };
-
-  // Frame the Earth and the Moon side by side: the Moon to the right on wide screens, above or below on tall ones
-  G.showMoon = function(){
-    if(!moon || !moonInfo) return;
-    var landscape = cam.aspect >= 1,
-        span = (MOON_DIST * moonInfo.dist / 60.27 + MOON_R) * 1.35,   // 35 % margin so the Moon clears the buttons and text
-        z = span / (TANH * (landscape ? cam.aspect : 1));
-    zLimit = clamp(Math.max(MAXZ, z), MAXZ, MOON_ZMAX);
-    G.target = landscape ? rotationFor({ lat: 0, lon: moonInfo.lon - 90 })
-                         : rotationFor({ lat: moonInfo.lat > 0 ? moonInfo.lat - 90 : moonInfo.lat + 90, lon: moonInfo.lon });
-    G.camZ = clampZ(z); kick();
   };
 
   // Clear pins for the next question
-  G.next = function(view){ G.ans = null; G.guess = null; G.locked = false; G.updateSun(); G.resetView(view); marks(); };
+  G.next = function(view){ G.ans = null; G.guess = null; G.locked = false; G.resetView(view); marks(); };
 
   function pinchDist(){ var k = Object.keys(G.pts), a = G.pts[k[0]], b = G.pts[k[1]]; return Math.hypot(a.x-b.x, a.y-b.y); }
   function place(e){
     var r = cv.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1, -((e.clientY-r.top)/r.height*2-1)), cam);
     var hit = ray.intersectObject(globe)[0]; if(!hit) return;
-    var mh = moon && ray.intersectObject(moon)[0]; if(mh && mh.distance < hit.distance) return;   // the Moon is in the way
     G.guess = latlon(globe.worldToLocal(hit.point.clone()));
     marks(); onPlace(G.guess);
   }
@@ -710,9 +711,6 @@ $('sunBtn').addEventListener('click', function(){
   renderSun();
   this.blur();   // so Space/Enter keeps meaning "check answer", not "toggle the sun"
 });
-
-$('moonBtn').addEventListener('click', function(){ if(G) G.showMoon(); this.blur(); });
-if(!MOON_ON) $('moonBtn').style.display = 'none';
 
 /* --- Sounds --- */
 var soundOn = (function(){ try{ return localStorage.getItem(SOUND_KEY) !== '0'; }catch(e){ return true; } })();
