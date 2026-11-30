@@ -400,6 +400,7 @@ function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&
 function createGlobe(host, onPlace){
   var G = { keep:0, raf:0, target:null, camZ:DEFZ, pts:{}, down:null, pinch:null, moved:false,
             guess:null, ans:null, locked:false, sunOn:true };
+  G.dragRot = null;
   var _sunPos = new THREE.Vector3(), _sunView = new THREE.Vector3();
 
   var ren = new THREE.WebGLRenderer({ antialias:true, alpha:true });
@@ -535,6 +536,21 @@ function createGlobe(host, onPlace){
       if(Math.abs(wrap(t.y-globe.rotation.y)) + Math.abs(t.x-globe.rotation.x) < .003) G.target = null;
       busy = true;
     }
+    if(G.dragRot){
+  var dx = wrap(G.dragRot.y - globe.rotation.y);
+  var dy = G.dragRot.x - globe.rotation.x;
+
+  globe.rotation.y += dx * 0.22;
+  globe.rotation.x += dy * 0.22;
+
+  if(Math.abs(dx) + Math.abs(dy) < 0.001){
+    globe.rotation.y = G.dragRot.y;
+    globe.rotation.x = G.dragRot.x;
+    G.dragRot = null;
+  } else {
+    busy = true;
+  }
+}
     var dz = G.camZ - cam.position.z;
     if(Math.abs(dz) > .0005){ cam.position.z += dz*.15; busy = true; }
 
@@ -657,6 +673,7 @@ function createGlobe(host, onPlace){
   cv.addEventListener('pointerdown', function(e){
     cv.setPointerCapture(e.pointerId); G.pts[e.pointerId] = { x:e.clientX, y:e.clientY }; G.target = null;
     if(Object.keys(G.pts).length >= 2){ G.pinch = { d:pinchDist(), z:G.camZ }; G.down = null; return; }
+    G.dragRot = { x:globe.rotation.x, y:globe.rotation.y };
     G.down = { x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY }; G.moved = false; cv.style.cursor = 'grabbing';
   });
   cv.addEventListener('pointermove', function(e){
@@ -666,8 +683,8 @@ function createGlobe(host, onPlace){
     if(!G.moved && Math.hypot(e.clientX-d.x, e.clientY-d.y) < 6) return;
     G.moved = true;
     var k = .0055*(G.camZ-1)/3.2;
-    globe.rotation.y += (e.clientX-d.lx)*k;
-    globe.rotation.x = clampTilt(globe.rotation.x + (e.clientY-d.ly)*k);
+    G.dragRot.y += (e.clientX-d.lx)*k;
+G.dragRot.x = clampTilt(G.dragRot.x + (e.clientY-d.ly)*k);
     d.lx = e.clientX; d.ly = e.clientY; kick();
   });
   cv.addEventListener('pointerup', function(e){
