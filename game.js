@@ -194,7 +194,7 @@ window.CONSTELLATIONS = [
 
 function buildConstellations(){
   var segs = [], name, i;
-  for(name in CONSTELLATIONS) for(i = 0; i < CONSTELLATIONS[name].length; i++) segs.push(CONSTELLATIONS[name][i]);
+  for(name in window.CONSTELLATIONS) for(i = 0; i < window.CONSTELLATIONS[name].length; i++) segs.push(window.CONSTELLATIONS[name][i]);
   var pos = new Float32Array(segs.length*6);
   segs.forEach(function(s, k){
     var a = vec(s[1], s[0], STAR_RADIUS), b = vec(s[3], s[2], STAR_RADIUS);
