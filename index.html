@@ -151,7 +151,7 @@ var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 3
 var NIGHT    = 0.15;          // night-side brightness (1 = no shading)
 var SUN_LON  = null;         // null = real UTC time of day; or fixed longitude, e.g. 0
 var SUNDIST  = 500;           // sun distance from globe centre
-var SUNSIZE  = 50.0;          // sun glow apparent size
+var SUNSIZE  = 100.0;          // sun glow apparent size
 var SUNFADE  = 0.0;          // fade zone width at frame edge (0-1; higher = starts fading sooner)
 var SUNVIS   = 0.8;          // fraction of the sprite that is visibly bright (the outer part is nearly transparent)
 
@@ -683,6 +683,9 @@ function createGlobe(host, onPlace){
     if(!G.moved && Math.hypot(e.clientX-d.x, e.clientY-d.y) < 6) return;
     G.moved = true;
     var k = .0055*(G.camZ-1)/3.2;
+    if(!G.dragRot){
+  G.dragRot = { x:globe.rotation.x, y:globe.rotation.y };
+}
     G.dragRot.y += (e.clientX-d.lx)*k;
 G.dragRot.x = clampTilt(G.dragRot.x + (e.clientY-d.ly)*k);
     d.lx = e.clientX; d.ly = e.clientY; kick();
