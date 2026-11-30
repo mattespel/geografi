@@ -540,8 +540,8 @@ function createGlobe(host, onPlace){
   var dx = wrap(G.dragRot.y - globe.rotation.y);
   var dy = G.dragRot.x - globe.rotation.x;
 
-  globe.rotation.y += dx * 0.22;
-  globe.rotation.x += dy * 0.22;
+  globe.rotation.y += dx * 0.44;
+  globe.rotation.x += dy * 0.44;
 
   if(Math.abs(dx) + Math.abs(dy) < 0.001){
     globe.rotation.y = G.dragRot.y;
