@@ -1,1 +1,898 @@
+(function(){
+'use strict';
 
+/* ---------- 1. SETTINGS ---------- */
+var R = Math.PI / 180;
+var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 2, MARKER = 0.8;
+// Day / night shading and sun glow
+var NIGHT    = 0.15;          // night-side brightness (1 = no shading)
+var SUN_LON  = null;         // null = real UTC time of day; or fixed longitude, e.g. 0
+var SUNDIST  = 500;           // sun distance from globe centre
+var SUNSIZE  = 100.0;          // sun glow apparent size
+var SUNFADE  = 0.0;          // fade zone width at frame edge (0-1; higher = starts fading sooner)
+var SUNVIS   = 0.8;          // fraction of the sprite that is visibly bright (the outer part is nearly transparent)
+
+// Stars (stars.js). They sit on the celestial sphere in the globe's own frame, so they turn with the globe
+// and stay in the right place relative to the sun.
+var STAR_RADIUS = 500;       // distance from globe centre. Far away, so zooming barely shifts them. Must be below the camera's far plane (CAM_FAR)
+var STAR_MAGLIM = 6.0;       // show stars at least this bright (stars.js holds everything down to 6.0; a lower number shows fewer stars)
+var STAR_MIN_PX = 3.0;       // size of the faintest stars in CSS pixels (much smaller and they flicker while the globe is dragged)
+var STAR_MAX_PX = 12.0;       // size cap for the brightest stars
+var STAR_GROW   = 0.6;       // extra size per magnitude brighter than 6
+var STAR_FAINT  = 0.40;      // brightness of a magnitude-6 star (0-1)
+var STAR_STEP   = 0.18;      // extra brightness per magnitude brighter (full brightness at about magnitude 2.7)
+var STAR_BRIGHT = 1.0;       // overall brightness multiplier
+var STAR_COLOR  = 0.5;       // 0 = all stars white, 1 = full star colours
+var CAM_FAR     = 1000;      // camera far plane
+
+// City lights on the night side: NASA Black Marble image (same equirectangular projection as the day textures)
+var NIGHT_TEXTURE = 'textures/earth_night.avif';   // if the file is missing there are simply no lights
+var LIGHTS = 1.0;            // brightness of the lights (raise for stronger glow, 0 = none)
+var NIGHT_BLACK = 0.07;      // ignore night-image pixels darker than this (0-1), so a not-quite-black ocean (e.g. #04060f) adds no tint
+
+// Atmosphere glow
+var GLOWR    = 1.3;          // how far the glow can reach (1 = globe surface)
+var LINEW    = 0.012;        // thickness of the thin limb line
+var SKYW     = 0.05;         // softness of the wider halo
+var LINESTR  = 0.9;          // brightness of the limb line
+var SKYSTR   = 0.3;          // brightness of the wide halo
+var SUNSTR   = 2.0;          // extra brightness near the sun
+var SUNREACH = 60;           // how tightly the sun's influence is focused (higher = tighter)
+var COL_LINE = 0x9fd0ff, COL_SKY = 0x4f8fd0, COL_SUN = 0xffa040;
+var NIGHTGLOW = 0.04;        // limb glow brightness on the side facing away from the sun (0 = none, 1 = same as day side)
+var FIT = 0.7, TANH = Math.tan(17.5 * R);
+var TEXTURE_SRC = 'earth.avif', THREE_SRC = 'three.min.js';
+var TEXTURE_MONTHLY = true;  // true: load textures/earth_01.avif … earth_12.avif for the current month (TEXTURE_SRC is the fallback if that file is missing)
+var TEXTURE_DIR = 'textures/';
+var COL_GUESS = 0xd1432b, COL_TRUTH = 0x1c8a5a, COL_ARC = 0xffd24a;
+
+// Scoring
+var CORRECT_KM = 100;        // within this distance counts as correct
+var ZERO_KM   = 4000;        // distance at which a round's accuracy reaches 0%
+// Per-round accuracy = 100% at 0 km, falling linearly to 0% at ZERO_KM.
+
+// Menu / game length
+var QUICK_ROUNDS = 10;       // cities in "Hela världen"
+var CATEGORY_ROUNDS = 10;    // cities per round in a continent game. Set to 0 to play ALL cities of the continent.
+// Memory strength (one number per city, 0 = unknown, 1 = mastered)
+var RISE = 0.35;             // how far strength moves toward the target after a good answer
+var FALL = 0.50;             // ...after a bad answer (faster than RISE, so a lucky guess doesn't count for much)
+var NEAR_MISS_MAX = 0.5;     // a wrong-but-close guess gives at most this target strength
+var NEAR_MISS_KM = 2000;     // distance at which a miss is worth nothing
+// Gold star: a category counts as fully mastered (shown as 100 % with a star) when the average strength is at least
+// MASTER_AVG and no single city is below MASTER_MIN. Below that, the displayed percentage never goes above 99.
+var MASTER_AVG = 0.95;
+var MASTER_MIN = 0.60;       // roughly "answered correctly at least three times" (0.35 → 0.58 → 0.73)
+var WEIGHT_FLOOR = 0.1;      // known cities still get this much chance of being drawn (weak ones get up to 1.1)
+var STORE_KEY = 'jordglobsquiz.styrka.v1';
+// Fewer repeats: cities already answered correctly this session get this fraction of their normal chance until every city in the pool has been answered correctly (1 = off)
+var SEEN_FACTOR = 0.1;
+var SEEN_KEY = 'jordglobsquiz.sedda.v1';   // kept in sessionStorage: lasts until the tab is closed
+// Forgetting: the first FADE_AFTER_DAYS days away are free; after that every city loses FADE_PER_DAY (relative) per extra day
+var FADE_PER_DAY = 0.01;     // 1% of current strength per day
+var FADE_AFTER_DAYS = 3;     // grace period: 3 days away = no loss, 4 days = 1%, 10 days = ~7%
+var FADE_KEY = 'jordglobsquiz.sistaspel.v1';
+// Sun (day/night shading) toggle, remembered between visits. The sun is ON the first time.
+var SUN_KEY = 'jordglobsquiz.sol.v1';
+// Sounds (files in the sound/ folder next to this file)
+var SOUND_DIR = 'sound/';
+var SOUND_KEY = 'jordglobsquiz.ljud.v1';
+var VERYCORRECT_KM = 25;     // a guess this close plays verycorrect.ogg (instead of correct.ogg)
+var SUCCESS_AVG_KM = 100;    // at the end: average distance this or less plays success.ogg, otherwise defeat.ogg
+// Difficulty levels. A city is included if its svårighet (0..1 in platser.js) is <= the level's max.
+// Levels are cumulative: "Medel" includes the easy cities too, "Svårt" includes everything.
+var LEVELS = [
+  { name:'Lätt',  max:0.30, desc:'Bara de mest kända städerna' },
+  { name:'Medel', max:0.70, desc:'Kända och medelsvåra städer' },
+  { name:'Svårt', max:1.00, desc:'Alla städer, även de svåraste' }
+];
+var DEFAULT_LEVEL = 0;       // index in LEVELS used the first time (0 = Lätt, 1 = Medel, 2 = Svårt = all cities)
+var DIFFICULTY_FIELD = 'svårighet';
+var DEFAULT_DIFFICULTY = 1;  // used for cities that have no svårighet value (1 = only shown on "Svårt")
+var LEVEL_KEY = 'jordglobsquiz.niva.v1';
+var CONTINENT_FIELD = 'världsdel';
+var CONTINENT_ORDER = ['Europa', 'Afrika', 'Asien', 'Nordamerika', 'Sydamerika', 'Oceanien']; // menu order
+
+/* ---------- 2. QUESTIONS: edit platser.js, not this file ---------- */
+var CITIES = window.PLATSER || [];
+
+/* ---------- 3. HELPERS ---------- */
+function $(id){ return document.getElementById(id); }
+function clamp(x, lo, hi){ return Math.max(lo, Math.min(hi, x)); }
+function clampZ(z){ return clamp(z, MINZ, MAXZ); }
+function clampTilt(x){ return clamp(x, -MAXTILT, MAXTILT); }
+function wrap(x){ while(x > Math.PI) x -= 2*Math.PI; while(x < -Math.PI) x += 2*Math.PI; return x; }
+function vec(lat, lon, r){
+  return new THREE.Vector3(Math.cos(lat*R)*Math.cos(lon*R), Math.sin(lat*R), -Math.cos(lat*R)*Math.sin(lon*R)).multiplyScalar(r || 1);
+}
+function latlon(v){ v = v.clone().normalize(); return { lat: Math.asin(v.y)/R, lon: Math.atan2(-v.z, v.x)/R }; }
+function hav(a, b, c, d){
+  var dLat=(c-a)*R, dLon=(d-b)*R,
+      h=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a*R)*Math.cos(c*R)*Math.sin(dLon/2)*Math.sin(dLon/2);
+  return 2*6371*Math.asin(Math.sqrt(h));
+}
+function angleBetween(p, q){ return Math.acos(clamp(p.dot(q), -1, 1)); }
+function slerp(p, q, w, t){
+  return p.clone().multiplyScalar(Math.sin((1-t)*w)).add(q.clone().multiplyScalar(Math.sin(t*w))).divideScalar(Math.sin(w));
+}
+function rotationFor(p){ return { y: -Math.PI/2 - p.lon*R, x: clampTilt(p.lat*R) }; }
+function fitZ(th){ th = Math.max(th, 0.04); return clampZ(Math.cos(th) + Math.sin(th)/(FIT*TANH)); }
+function subsolar(){
+  var now = new Date(), N = (now - Date.UTC(now.getUTCFullYear(),0,1))/864e5 + 1,
+      lat = -23.44*Math.cos(2*Math.PI/365*(N+10)), B = 2*Math.PI*(N-81)/364,
+      eot = 9.87*Math.sin(2*B) - 7.53*Math.cos(B) - 1.5*Math.sin(B),
+      h = now.getUTCHours() + now.getUTCMinutes()/60 + now.getUTCSeconds()/3600,
+      lon = SUN_LON !== null ? SUN_LON : 15*(12 - h - eot/60);
+  return { lat: lat, lon: ((lon+540)%360)-180 };
+}
+// 1x1 black texture used until (or unless) the night texture has loaded
+function blackTex(){
+  var t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
+
+// Soft radial sun glow built from smooth falloffs (no gradient stops, so no visible rings)
+function glowTex(){
+  var N = 256, data = new Uint8Array(N * N * 4);
+  for(var j = 0; j < N; j++){
+    for(var i = 0; i < N; i++){
+      var x = (i + .5) / N * 2 - 1, y = (j + .5) / N * 2 - 1,
+          r = Math.sqrt(x * x + y * y);
+
+      var a = 0.9 * Math.exp(-r * r / 0.004)     // bright white core
+            + 0.5 * Math.exp(-r / 0.15)          // warm inner glow
+            + 0.3 * Math.exp(-r / 0.4);          // wide orange halo
+
+      var u = clamp((r - 0.6) / 0.4, 0, 1);      // window: exactly 0 at the sprite edge
+      a *= 1 - u * u * (3 - 2 * u);
+      a = Math.min(a, 1);
+
+      var t = Math.exp(-r / 0.2),                // colour: white-yellow centre -> orange outside
+          k = (j * N + i) * 4;
+      data[k]     = 255;
+      data[k + 1] = Math.round(110 + 135 * t);
+      data[k + 2] = Math.round(35  + 165 * t);
+      data[k + 3] = Math.round(a * 255);
+    }
+  }
+  var tex = new THREE.DataTexture(data, N, N);   // RGBA, unsigned byte by default
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;   // DataTexture defaults to Nearest
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// --- Stars ---
+// Right ascension of the sun right now, in degrees (the sun's place among the stars)
+function sunRA(){
+  var d = Date.now()/864e5 + 2440587.5 - 2451545.0,                    // days since J2000
+      L = 280.460 + 0.9856474*d, g = (357.528 + 0.9856003*d)*R,
+      lam = (L + 1.915*Math.sin(g) + 0.020*Math.sin(2*g))*R,           // sun's ecliptic longitude
+      eps = (23.439 - 0.0000004*d)*R;
+  return Math.atan2(Math.cos(eps)*Math.sin(lam), Math.cos(lam))/R;
+}
+// A star with right ascension ra is straight overhead at longitude ra + skyTurn(). Tied to subsolar(), so the sun
+// always sits in the right constellation (also when SUN_LON is fixed).
+function skyTurn(){ return subsolar().lon - sunRA(); }
+
+// Colour from the B-V index: approximate blackbody temperature -> RGB, then blended toward white by STAR_COLOR
+function starColor(bv){
+  var T = 4600*(1/(0.92*bv + 1.7) + 1/(0.92*bv + 0.62)),
+      t = clamp(T, 1000, 40000)/100,
+      r = t <= 66 ? 255 : 329.698727446*Math.pow(t - 60, -0.1332047592),
+      g = t <= 66 ? 99.4708025861*Math.log(t) - 161.1195681661 : 288.1221695283*Math.pow(t - 60, -0.0755148492),
+      b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231*Math.log(t - 10) - 305.0447927307;
+  return [r, g, b].map(function(x){ return 1 + (clamp(x, 0, 255)/255 - 1)*STAR_COLOR; });
+}
+
+  var CONST_OPACITY = 0.18;   // faintness of the lines (0-1)
+
+function buildConstellations(){
+  var segs = [], name, i;
+  for(name in window.CONSTELLATIONS) for(i = 0; i < window.CONSTELLATIONS[name].length; i++) segs.push(window.CONSTELLATIONS[name][i]);
+  var pos = new Float32Array(segs.length*6);
+  segs.forEach(function(s, k){
+    var a = vec(s[1], s[0], STAR_RADIUS), b = vec(s[3], s[2], STAR_RADIUS);
+    pos.set([a.x, a.y, a.z, b.x, b.y, b.z], k*6);
+  });
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  var lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+    color: 0x9bb8d6, transparent: true, opacity: CONST_OPACITY, depthWrite: false
+  }));
+  lines.frustumCulled = false;
+  return lines;
+}
+
+// One Points object with every star (a single draw call). Returns null if stars.js is missing or empty.
+function buildStars(pxRatio){
+  var S = window.STARS, i, k = 0, n = 0;
+  if(!S || S.length < 4) return null;
+  for(i = 0; i < S.length; i += 4) if(S[i+2]/10 <= STAR_MAGLIM) n++;
+  if(!n) return null;
+  var pos = new Float32Array(n*3), col = new Float32Array(n*3), size = new Float32Array(n), alpha = new Float32Array(n);
+  for(i = 0; i < S.length; i += 4){
+    var m = S[i+2]/10; if(m > STAR_MAGLIM) continue;
+    var v = vec(S[i+1]/100, S[i]/100, STAR_RADIUS), c = starColor(S[i+3]/10);
+    pos[3*k] = v.x; pos[3*k+1] = v.y; pos[3*k+2] = v.z;
+    col[3*k] = c[0]; col[3*k+1] = c[1]; col[3*k+2] = c[2];
+    size[k]  = clamp(STAR_MIN_PX + (6 - m)*STAR_GROW, STAR_MIN_PX, STAR_MAX_PX);
+    alpha[k] = clamp((STAR_FAINT + (6 - m)*STAR_STEP)*STAR_BRIGHT, 0, 1);
+    k++;
+  }
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aCol',     new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aSize',    new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aAlpha',   new THREE.BufferAttribute(alpha, 1));
+  var pts = new THREE.Points(geo, new THREE.ShaderMaterial({
+    uniforms: { pxRatio: { value: pxRatio } },
+    vertexShader:
+      'attribute vec3 aCol;\n' +
+      'attribute float aSize;\n' +
+      'attribute float aAlpha;\n' +
+      'uniform float pxRatio;\n' +
+      'varying vec3 vCol;\n' +
+      'varying float vA;\n' +
+      'void main(){\n' +
+      '  vCol = aCol; vA = aAlpha;\n' +
+      '  gl_PointSize = aSize * pxRatio;\n' +
+      '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n' +
+      '}',
+    fragmentShader:
+      'varying vec3 vCol;\n' +
+      'varying float vA;\n' +
+      'void main(){\n' +
+      '  float d = length(gl_PointCoord - 0.5) * 2.0;\n' +               // 0 at the centre, 1 at the sprite edge
+      '  if(d > 1.0) discard;\n' +
+      '  float a = exp(-d * d * 3.2) * (1.0 - smoothstep(0.7, 1.0, d));\n' +   // soft round dot, exactly 0 at the edge
+      '  gl_FragColor = vec4(vCol, a * vA);\n' +
+      '}',
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false   // depth test stays on, so the globe hides stars behind it
+  }));
+  pts.frustumCulled = false;
+  var sky = new THREE.Group();
+  sky.rotation.y = skyTurn()*R;     // turning about the polar axis by t adds t to every longitude
+  sky.add(pts);
+  sky.add(buildConstellations());
+  return sky;
+}
+
+function textureList(){
+  var m = ('0' + (new Date().getMonth() + 1)).slice(-2);
+  return TEXTURE_MONTHLY ? [TEXTURE_DIR + 'earth_' + m + '.avif', TEXTURE_SRC] : [TEXTURE_SRC];
+}
+function fullUrl(p){ try{ return new URL(p, location.href).href; }catch(e){ return p; } }
+function shuffle(a){
+  a = a.slice();
+  for(var i=a.length-1; i>0; i--){ var j = Math.floor(Math.random()*(i+1)), t=a[i]; a[i]=a[j]; a[j]=t; }
+  return a;
+}
+function accuracy(km){ return clamp(100*(1 - km/ZERO_KM), 0, 100); }
+function fmt(n){ return Math.round(n).toLocaleString('sv'); }
+function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+/* ---------- 4. GLOBE ENGINE ---------- */
+function createGlobe(host, onPlace){
+  var G = { keep:0, raf:0, target:null, camZ:DEFZ, pts:{}, down:null, pinch:null, moved:false,
+            guess:null, ans:null, locked:false, sunOn:true };
+  G.dragRot = null;
+  var _sunPos = new THREE.Vector3(), _sunView = new THREE.Vector3();
+
+  var ren = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+  ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAXDPR));
+  var cv = ren.domElement; cv.style.opacity = 0; host.appendChild(cv);
+
+  var sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(35, 1, 0.05, CAM_FAR);
+  cam.position.z = DEFZ;
+
+  var sunLocal = vec(subsolar().lat, subsolar().lon);
+  var sunU = { value: sunLocal.clone() }, nightU = { value: NIGHT };
+  var lightsU = { value: blackTex() }, lightStrU = { value: LIGHTS };
+  var mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  mat.onBeforeCompile = function(sh){
+    sh.uniforms.sunDir = sunU; sh.uniforms.night = nightU;
+    sh.uniforms.lightsMap = lightsU; sh.uniforms.lightStr = lightStrU;
+    sh.vertexShader = sh.vertexShader
+      .replace('void main() {', 'varying vec3 vObjN;\nvoid main() {')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjN=normalize(position);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {',
+        'varying vec3 vObjN;\nuniform vec3 sunDir;\nuniform float night;\n' +
+        'uniform sampler2D lightsMap;\nuniform float lightStr;\n' +
+        'void main() {')
+      .replace('#include <dithering_fragment>',
+        '#include <dithering_fragment>\n' +
+        'vec3 n = normalize(vObjN);\n' +
+        'float dayAmt = smoothstep(-0.1,0.15,dot(n,sunDir));\n' +
+        'gl_FragColor.rgb *= mix(night,1.0,dayAmt);\n' +
+        // lat/lon -> equirectangular UV, matching vec()
+        'vec2 luv = vec2(atan(-n.z,n.x)/6.2831853+0.5, asin(clamp(n.y,-1.0,1.0))/3.1415927+0.5);\n' +
+        'float dark = 1.0 - smoothstep(-0.15,0.05,dot(n,sunDir));\n' +
+        'vec3 lit = max(texture2D(lightsMap,luv).rgb - vec3(' + NIGHT_BLACK.toFixed(4) + '), 0.0) / (1.0 - ' + NIGHT_BLACK.toFixed(4) + ');\n' +
+        'gl_FragColor.rgb += lit * dark * lightStr;');
+  };
+  var globe = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), mat);
+  sc.add(globe);
+
+  // Stars: children of the globe, so they turn with it exactly like the sun does
+  var stars = buildStars(ren.getPixelRatio());
+  if(stars) globe.add(stars);
+
+  // Atmosphere: thin bright limb line + soft halo, warm and strong near the sun
+  var glowSunDir = { value: new THREE.Vector3() }, glowSunPos = { value: new THREE.Vector3() },   // updated every frame
+      glowVis = { value: 1 },                                                                        // fades out when zoomed in close
+      nightGlowU = { value: NIGHTGLOW }, sunAmtU = { value: 1 };                                     // both change with the sun toggle
+  var glow = new THREE.Mesh(
+    new THREE.SphereGeometry(GLOWR, 64, 48),
+    new THREE.ShaderMaterial({
+      uniforms: {
+        sunDir: glowSunDir, sunPos: glowSunPos, vis: glowVis,
+        colLine: { value: new THREE.Color(COL_LINE) },
+        colSky:  { value: new THREE.Color(COL_SKY) },
+        colSun:  { value: new THREE.Color(COL_SUN) },
+        lineW: { value: LINEW },   skyW:  { value: SKYW },
+        lineStr: { value: LINESTR }, skyStr: { value: SKYSTR },
+        sunStr: { value: SUNSTR }, sunReach: { value: SUNREACH },
+        nightGlow: nightGlowU, sunAmt: sunAmtU,
+        outer: { value: GLOWR - 1.0 }
+      },
+      vertexShader:
+        'varying vec3 vWP;\n' +
+        'void main(){\n' +
+        '  vWP = (modelMatrix * vec4(position, 1.0)).xyz;\n' +
+        '  gl_Position = projectionMatrix * viewMatrix * vec4(vWP, 1.0);\n' +
+        '}',
+      fragmentShader:
+        'uniform vec3 sunDir, sunPos, colLine, colSky, colSun;\n' +
+        'uniform float vis, lineW, skyW, lineStr, skyStr, sunStr, sunReach, outer, nightGlow, sunAmt;\n' +
+        'varying vec3 vWP;\n' +
+        'void main(){\n' +
+        // view ray for this pixel, and its closest point to the globe centre
+        '  vec3 rd = normalize(vWP - cameraPosition);\n' +
+        '  vec3 P  = cameraPosition + rd * -dot(cameraPosition, rd);\n' +
+        '  float alt = max(length(P) - 1.0, 0.0);\n' +             // height above the limb
+        '  vec3 n = normalize(P);\n' +                             // surface direction at the limb
+        '  float day = mix(nightGlow, 1.0, smoothstep(-0.2, 0.7, dot(n, sunDir)));\n' +
+        // 1 when this pixel is right next to the sun on screen, 0 far from it (and 0 when the sun is switched off)
+        '  float near = pow(max(dot(rd, normalize(sunPos - cameraPosition)), 0.0), sunReach) * sunAmt;\n' +
+        '  float line = exp(-alt / lineW) * lineStr;\n' +
+        '  float sky  = exp(-alt / (skyW * (1.0 + 2.0 * near))) * skyStr;\n' +
+        '  float edge = 1.0 - smoothstep(outer * 0.3, outer, alt);\n' +    // no visible cut-off
+        '  vec3 col = mix(colLine, colSky, smoothstep(0.0, 0.1, alt));\n' +
+        '  col = mix(col, colSun, clamp(near * 1.5, 0.0, 1.0));\n' +
+        '  float a = (line + sky) * day * (1.0 + sunStr * near) * edge * vis;\n' +
+        '  gl_FragColor = vec4(col, min(a, 1.0));\n' +
+        '}',
+      side: THREE.BackSide,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  sc.add(glow);
+
+  var mk = new THREE.Group(); globe.add(mk);
+  var sun = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, dithering: true
+  }));
+  sun.scale.set(SUNSIZE, SUNSIZE, 1); sc.add(sun);
+
+  var unitSphere = new THREE.SphereGeometry(1,16,12), ray = new THREE.Raycaster();
+
+  G.home = function(){
+
+  // Initial view when the page loads: centred roughly on Europe
+  var europe = { lat: 50, lon: 15 };
+
+  globe.rotation.x = europe.lat * R;
+  globe.rotation.y = -Math.PI/2 - europe.lon * R;
+  globe.rotation.z = 0;
+
+  G.camZ = DEFZ;
+  cam.position.z = DEFZ;
+  G.target = null;
+};
+  G.home();
+
+  // Between questions: a region game glides to its region; a global game stays where it is and just zooms out
+  G.resetView = function(view){
+    G.target = null;
+    if(view){ G.target = rotationFor(view); G.camZ = view.z; }
+    else G.camZ = DEFZ;
+  };
+
+  function frame(){
+    G.raf = 0;
+    var busy = G.keep > 0; if(busy) G.keep--;
+    if(G.target){
+      var t = G.target;
+      globe.rotation.y += wrap(t.y - globe.rotation.y)*.08;
+      globe.rotation.x += (t.x - globe.rotation.x)*.08;
+      if(Math.abs(wrap(t.y-globe.rotation.y)) + Math.abs(t.x-globe.rotation.x) < .003) G.target = null;
+      busy = true;
+    }
+    if(G.dragRot){
+  var dx = wrap(G.dragRot.y - globe.rotation.y);
+  var dy = G.dragRot.x - globe.rotation.x;
+
+  globe.rotation.y += dx * 0.33;
+  globe.rotation.x += dy * 0.33;
+
+  if(Math.abs(dx) + Math.abs(dy) < 0.001){
+    globe.rotation.y = G.dragRot.y;
+    globe.rotation.x = G.dragRot.x;
+    G.dragRot = null;
+  } else {
+    busy = true;
+  }
+}
+    var dz = G.camZ - cam.position.z;
+    if(Math.abs(dz) > .0005){ cam.position.z += dz*.15; busy = true; }
+
+    var s = clamp((cam.position.z-1)/3.2, .08, 1)*MARKER, c = mk.children;
+    for(var n=0; n<c.length; n++) if(c[n].isMesh) c[n].scale.setScalar(c[n].userData.size*s);
+
+    _sunPos.copy(sunLocal).applyQuaternion(globe.quaternion).multiplyScalar(SUNDIST);
+    sun.position.copy(_sunPos);
+    glowSunDir.value.copy(sunLocal).applyQuaternion(globe.quaternion);
+    glowSunPos.value.copy(sun.position);
+    glowVis.value = clamp((cam.position.z - GLOWR) / 0.5, 0, 1);   // fade out as the camera nears the glow
+    glow.visible = glowVis.value > 0;
+    cam.updateMatrixWorld();
+    _sunView.copy(_sunPos).applyMatrix4(cam.matrixWorldInverse);
+    var fade = 0;
+    if(_sunView.z < 0){                          // in front of the camera
+      // Half the glow's size in screen units (NDC, where the frame edge is at ±1)
+      var hy = (SUNSIZE * SUNVIS / 2) / (-_sunView.z * TANH),
+          hx = hy / cam.aspect;
+      _sunPos.project(cam);
+      // 1 while well inside the frame, 0 once the whole glow has left it
+      var fx = (1 + hx - Math.abs(_sunPos.x)) / (SUNFADE + hx),
+          fy = (1 + hy - Math.abs(_sunPos.y)) / (SUNFADE + hy);
+      fade = clamp(Math.min(fx, fy), 0, 1);
+      fade = fade * fade * (3 - 2 * fade);       // smoothstep
+    }
+    if(!G.sunOn) fade = 0;
+    sun.material.opacity = fade; sun.visible = fade > 0;
+
+    ren.render(sc, cam);
+    if(busy) G.raf = requestAnimationFrame(frame);
+  }
+  function kick(){ G.keep = 2; if(!G.raf) G.raf = requestAnimationFrame(frame); }
+
+  function loadTex(i){
+    i = i || 0; var list = textureList();
+    new THREE.TextureLoader().load(list[i], function(t){
+      t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+      t.anisotropy = ren.capabilities.getMaxAnisotropy();
+      mat.map = t; mat.needsUpdate = true;
+      var max = ren.capabilities.maxTextureSize, im = t.image;
+      console.log('Globe texture ' + list[i] + ': ' + im.width + 'x' + im.height + ', this device\'s max is ' + max + 'px' +
+        (im.width > max ? ' (it will be scaled down)' : ''));
+      cv.style.transition = 'opacity .25s'; cv.style.opacity = 1; kick();
+    }, undefined, function(){
+      if(i + 1 < list.length) return loadTex(i + 1);   // e.g. this month's file is missing: use the default texture
+      mat.color.set(0x9fc3d6); cv.style.opacity = 1; kick();
+      $('msg').textContent = 'Kunde inte ladda ' + fullUrl(TEXTURE_SRC) + ' (filen saknas, har fel namn eller kan inte öppnas av webbläsaren).';
+    });
+  }
+  loadTex();
+
+  // Night-side lights: loaded in the background so the globe appears as fast as before
+  new THREE.TextureLoader().load(NIGHT_TEXTURE, function(t){
+    t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+    t.anisotropy = ren.capabilities.getMaxAnisotropy();
+    lightsU.value = t; kick();
+  });
+
+  function dot(lat, lon, col, size, opacity){
+    var m = new THREE.Mesh(unitSphere, new THREE.MeshBasicMaterial({ color:col, transparent:opacity<1, opacity:opacity }));
+    m.userData.size = size; m.scale.setScalar(size); m.position.copy(vec(lat, lon, 1)); mk.add(m);
+  }
+  function arc(g, a){
+    var p = vec(g.lat,g.lon), q = vec(a.lat,a.lon), w = angleBetween(p,q);
+    if(w <= 1e-3) return;
+    var lift = Math.min(.05, .02*w), pts = [];
+    for(var i=0; i<=48; i++){ var t=i/48; pts.push(slerp(p,q,w,t).multiplyScalar(1.003 + lift*Math.sin(Math.PI*t))); }
+    mk.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color:COL_ARC })));
+  }
+  function marks(){
+    while(mk.children.length){
+      var m = mk.children[mk.children.length-1]; mk.remove(m);
+      if(!m.isMesh) m.geometry.dispose(); m.material.dispose();
+    }
+    if(G.ans){
+      dot(G.ans.lat, G.ans.lon, COL_TRUTH, .045, .35);
+      dot(G.ans.lat, G.ans.lon, COL_TRUTH, .022, 1);
+      if(G.guess) arc(G.guess, G.ans);
+    }
+    if(G.guess) dot(G.guess.lat, G.guess.lon, COL_GUESS, .024, 1);
+    kick();
+  }
+
+  // Show the answer and frame both pins
+  G.reveal = function(ans){
+    G.ans = ans; G.locked = true; marks();
+    var guess = G.guess, p = vec(guess.lat,guess.lon), q = vec(ans.lat,ans.lon),
+        ang = angleBetween(p,q), z = fitZ(ang/2), centre = p.clone().add(q);
+    if(ang/2 > Math.acos(1/z)*.92){
+      z = MAXZ;
+      if(ang > 3.1) centre = q.clone();
+      else { var s = Math.min(Math.acos(1/z)*.8, ang/2); centre = slerp(p,q,ang,(ang-s)/ang); }
+    }
+    G.target = rotationFor(centre.length() > .05 ? latlon(centre) : ans);
+    G.camZ = Math.max(z, REVEALZ); kick();
+  };
+
+  // Sun on: night side is darkened and the sun glow is shown. Sun off: the whole globe is evenly lit.
+  G.setSun = function(on){
+    G.sunOn = on;
+    nightU.value = on ? NIGHT : 1;           // night shading
+    lightStrU.value = on ? LIGHTS : 0;       // city lights
+    nightGlowU.value = on ? NIGHTGLOW : 1;   // atmosphere: even all round when the sun is off
+    sunAmtU.value = on ? 1 : 0;              // atmosphere: no warm patch near the sun
+    kick();
+  };
+
+  // Clear pins for the next question
+  G.next = function(view){ G.ans = null; G.guess = null; G.locked = false; G.resetView(view); marks(); };
+
+  function pinchDist(){ var k = Object.keys(G.pts), a = G.pts[k[0]], b = G.pts[k[1]]; return Math.hypot(a.x-b.x, a.y-b.y); }
+  function place(e){
+    var r = cv.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1, -((e.clientY-r.top)/r.height*2-1)), cam);
+    var hit = ray.intersectObject(globe)[0]; if(!hit) return;
+    G.guess = latlon(globe.worldToLocal(hit.point.clone()));
+    marks(); onPlace(G.guess);
+  }
+  cv.addEventListener('pointerdown', function(e){
+    cv.setPointerCapture(e.pointerId); G.pts[e.pointerId] = { x:e.clientX, y:e.clientY }; G.target = null;
+    if(Object.keys(G.pts).length >= 2){ G.pinch = { d:pinchDist(), z:G.camZ }; G.down = null; return; }
+    G.dragRot = { x:globe.rotation.x, y:globe.rotation.y };
+    G.down = { x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY }; G.moved = false; cv.style.cursor = 'grabbing';
+  });
+  cv.addEventListener('pointermove', function(e){
+    if(G.pts[e.pointerId]) G.pts[e.pointerId] = { x:e.clientX, y:e.clientY };
+    if(G.pinch && Object.keys(G.pts).length >= 2){ G.camZ = clampZ(1 + (G.pinch.z-1)*G.pinch.d/pinchDist()); kick(); return; }
+    var d = G.down; if(!d) return;
+    if(!G.moved && Math.hypot(e.clientX-d.x, e.clientY-d.y) < 6) return;
+    G.moved = true;
+    var k = .0055*(G.camZ-1)/3.2;
+    if(!G.dragRot){
+  G.dragRot = { x:globe.rotation.x, y:globe.rotation.y };
+}
+    G.dragRot.y += (e.clientX-d.lx)*k;
+G.dragRot.x = clampTilt(G.dragRot.x + (e.clientY-d.ly)*k);
+    d.lx = e.clientX; d.ly = e.clientY; kick();
+  });
+  cv.addEventListener('pointerup', function(e){
+    delete G.pts[e.pointerId];
+    if(!G.pinch && G.down && !G.moved && !G.locked) place(e);
+    G.down = null; if(!Object.keys(G.pts).length) G.pinch = null; cv.style.cursor = 'grab';
+  });
+  cv.addEventListener('pointercancel', function(e){
+    delete G.pts[e.pointerId]; G.down = null; if(!Object.keys(G.pts).length) G.pinch = null;
+  });
+  cv.addEventListener('wheel', function(e){
+    e.preventDefault(); G.camZ = clampZ(1 + (G.camZ-1)*(1 + e.deltaY*.001)); kick();
+  }, { passive:false });
+
+  function size(){
+    var w = host.clientWidth, h = host.clientHeight;
+    if(w && h){ ren.setSize(w, h, false); cam.aspect = w/h; cam.updateProjectionMatrix(); kick(); }
+  }
+  window.addEventListener('resize', size); size();
+  return G;
+}
+
+/* ---------- 5. MENU & GAME ---------- */
+var G, order, idx, results, t0, timerId, currentMode, masteryBefore;
+
+function clock(ms){ var s = Math.floor(ms/1000); return Math.floor(s/60) + ':' + ('0' + (s%60)).slice(-2); }
+function tick(){ $('timer').textContent = clock(Date.now() - t0); }
+
+/* --- Sun on/off, saved in localStorage --- */
+var sunOn = (function(){ try{ return localStorage.getItem(SUN_KEY) !== '0'; }catch(e){ return true; } })();
+function renderSun(){
+  var b = $('sunBtn');
+  b.setAttribute('aria-pressed', sunOn);
+  var t = sunOn ? 'Sol på (klicka för att lysa upp nattsidan)' : 'Sol av (klicka för att visa dag och natt)';
+  b.title = t; b.setAttribute('aria-label', t);
+  if(G) G.setSun(sunOn);
+}
+$('sunBtn').addEventListener('click', function(){
+  sunOn = !sunOn;
+  try{ localStorage.setItem(SUN_KEY, sunOn ? '1' : '0'); }catch(e){}
+  renderSun();
+  this.blur();   // so Space/Enter keeps meaning "check answer", not "toggle the sun"
+});
+
+/* --- Sounds --- */
+var soundOn = (function(){ try{ return localStorage.getItem(SOUND_KEY) !== '0'; }catch(e){ return true; } })();
+function renderSound(){
+  var b = $('muteBtn');
+  b.setAttribute('aria-pressed', soundOn);
+  var t = soundOn ? 'Ljud på (klicka för att stänga av)' : 'Ljud av (klicka för att slå på)';
+  b.title = t; b.setAttribute('aria-label', t);
+}
+var SOUNDS = {};
+['success', 'defeat', 'verycorrect', 'correct', 'wrong'].forEach(function(n){
+  var a = new Audio(SOUND_DIR + n + '.ogg'); a.preload = 'auto'; SOUNDS[n] = a;
+});
+function play(n){
+  var a = SOUNDS[n]; if(!a || !soundOn) return;
+  try{ a.currentTime = 0; var p = a.play(); if(p && p.catch) p.catch(function(){}); }catch(e){}
+}
+
+renderSound();
+$('muteBtn').addEventListener('click', function(){
+  soundOn = !soundOn;
+  try{ localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0'); }catch(e){}
+  renderSound();
+  if(!soundOn) Object.keys(SOUNDS).forEach(function(n){ SOUNDS[n].pause(); });   // cut off anything still playing
+  this.blur();
+});
+
+/* --- Difficulty level, saved in localStorage --- */
+var level = (function(){
+  try{ var v = parseInt(localStorage.getItem(LEVEL_KEY), 10); if(v >= 0 && v < LEVELS.length) return v; }catch(e){}
+  return DEFAULT_LEVEL;
+})();
+function difficultyOf(c){ var d = parseFloat(c[DIFFICULTY_FIELD]); return isNaN(d) ? DEFAULT_DIFFICULTY : d; }
+function inLevel(c){ return difficultyOf(c) <= LEVELS[level].max + 1e-9; }
+function renderLevel(){
+  $('level').value = level;
+  $('levelName').textContent = LEVELS[level].name;
+  $('levelDesc').textContent = LEVELS[level].desc;
+}
+
+/* --- Memory strength, saved in localStorage --- */
+var memory = (function(){ try{ return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; }catch(e){ return {}; } })();
+function saveMemory(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(memory)); }catch(e){} }
+function cityKey(c){ return c.stad + '|' + c.land; }
+function strengthOf(c){ var v = memory[cityKey(c)]; return typeof v === 'number' ? v : 0; }
+function learn(c, km){
+  var target = km < CORRECT_KM ? 1 : NEAR_MISS_MAX * clamp(1 - km/NEAR_MISS_KM, 0, 1),
+      v = strengthOf(c);
+  v += (target > v ? RISE : FALL) * (target - v);
+  memory[cityKey(c)] = Math.round(v*1000)/1000;
+  saveMemory();
+  stamp(Date.now());   // remember when the player last played
+}
+var seen = (function(){ try{ return JSON.parse(sessionStorage.getItem(SEEN_KEY)) || {}; }catch(e){ return {}; } })();
+function saveSeen(){ try{ sessionStorage.setItem(SEEN_KEY, JSON.stringify(seen)); }catch(e){} }
+function mastery(pool){
+  return pool.reduce(function(sum, c){ return sum + strengthOf(c); }, 0) / pool.length;
+}
+/* --- Forgetting: one global fade, applied once when the page opens after a break --- */
+function stamp(t){ try{ localStorage.setItem(FADE_KEY, String(t)); }catch(e){} }
+function applyFade(){
+  var now = Date.now(), last = NaN;
+  try{ last = parseInt(localStorage.getItem(FADE_KEY), 10); }catch(e){}
+  if(isNaN(last) || last > now){ stamp(now); return; }   // first visit (or clock set back): start counting from now
+  var days = Math.floor((now - last)/864e5) - FADE_AFTER_DAYS;   // only the days beyond the grace period count
+  if(days < 1) return;
+  var f = Math.pow(1 - FADE_PER_DAY, days);
+  Object.keys(memory).forEach(function(k){ memory[k] = Math.round(memory[k]*f*1000)/1000; });
+  saveMemory();
+  stamp(last + days*864e5);    // move the clock on by the days just charged; the grace period keeps counting from the real last play
+}
+applyFade();
+
+// What the menu and results screen show: {pct, gold}. Gold = fully mastered (100 %, star); otherwise at most 99 %
+function masteryInfo(pool){
+  if(!pool.length) return { pct:0, gold:false };
+  var avg = mastery(pool),
+      gold = avg >= MASTER_AVG && pool.every(function(c){ return strengthOf(c) >= MASTER_MIN; });
+  return { pct: gold ? 100 : Math.min(99, Math.round(avg*100)), gold: gold };
+}
+
+// Draw n cities without replacement; weaker cities are more likely to be drawn
+function pickWeighted(pool, n){
+  // Once every city in the pool has appeared, start a fresh deck
+  if(pool.every(function(c){ return seen[cityKey(c)]; })){
+    pool.forEach(function(c){ delete seen[cityKey(c)]; }); saveSeen();
+  }
+  var items = pool.map(function(c){
+    return { c:c, w: (WEIGHT_FLOOR + 1 - strengthOf(c)) * (seen[cityKey(c)] ? SEEN_FACTOR : 1) };
+  }), out = [];
+  n = Math.min(n, items.length);
+  while(out.length < n){
+    var total = items.reduce(function(sum, x){ return sum + x.w; }, 0), r = Math.random()*total, i = 0;
+    for(; i < items.length-1; i++){ r -= items[i].w; if(r <= 0) break; }
+    out.push(items.splice(i, 1)[0].c);
+  }
+  return shuffle(out);
+}
+
+/* --- Menu: the list of game modes is built from the data in platser.js --- */
+function genitive(w){ return /s$/.test(w) ? w : w + 's'; }   // Europa -> Europas, Asien -> Asiens
+
+// Centre and zoom that frame a list of cities: average direction, zoom fitted to the spread (ignoring the ~10% most distant outliers)
+function viewFor(list){
+  var sum = new THREE.Vector3();
+  list.forEach(function(c){ sum.add(vec(c.lat, c.lon)); });
+  if(sum.length() < .05) return null;
+  var ctr = sum.clone().normalize(),
+      ang = list.map(function(c){ return angleBetween(ctr, vec(c.lat, c.lon)); }).sort(function(a, b){ return a - b; }),
+      th = ang[Math.floor(.9*(ang.length-1))], ll = latlon(ctr);
+  return { lat: ll.lat, lon: ll.lon, z: Math.min(fitZ(th), DEFZ) };
+}
+
+function buildModes(){
+  var all = CITIES.filter(inLevel), nAll = all.length;
+  var modes = [{
+    id: 'quick', quick: true, label: 'Hela världen',
+    desc: nAll ? '' : 'Inga städer på den här nivån',   // the count is shown on the right, so no description is needed
+    pool: all, rounds: QUICK_ROUNDS
+  }];
+  // Group ALL cities by continent first, so every continent stays in the menu even if the level leaves it empty
+  var by = {};
+  CITIES.forEach(function(c){
+    var k = c[CONTINENT_FIELD]; if(!k) return;
+    (by[k] = by[k] || []).push(c);
+  });
+  Object.keys(by).sort(function(a, b){
+    var i = CONTINENT_ORDER.indexOf(a), j = CONTINENT_ORDER.indexOf(b);
+    if(i < 0) i = 99; if(j < 0) j = 99;
+    return (i - j) || a.localeCompare(b, 'sv');
+  }).forEach(function(k){
+    var pool = by[k].filter(inLevel), n = pool.length,
+        r = CATEGORY_ROUNDS ? Math.min(CATEGORY_ROUNDS, n) : n;
+    modes.push({
+      id: k, label: genitive(k) + ' huvudstäder',
+      desc: n ? '' : 'Inga städer på den här nivån',
+      pool: pool, rounds: r,
+      view: viewFor(by[k])   // uses all cities of the continent, so it stays the same on every level
+    });
+  });
+  return modes;
+}
+
+var MODES = [];
+function showMenu(){
+  clearInterval(timerId);
+  $('end').classList.remove('on');
+  $('city').textContent = 'Jordglobsquiz'; $('hint').textContent = '';
+  $('count').textContent = ''; $('timer').textContent = '';
+  renderMenu();   // refresh mastery after every game
+  $('menu').classList.add('on'); document.body.classList.add('ov');
+  var first = $('modes').querySelector('button'); if(first) first.focus();
+}
+
+function renderMenu(){
+  renderLevel();
+  MODES = buildModes();
+  var html = '';
+  MODES.forEach(function(m, i){
+    var n = m.pool.length, mi = masteryInfo(m.pool), pct = mi.pct;
+    html += '<button class="opt' + (m.quick ? ' quick' : '') + '" data-i="' + i + '"' + (n ? '' : ' disabled') + '>' +
+              '<div class="row"><span><span class="name">' + esc(m.label) + '</span>' + (m.desc ? '<span class="desc">' + esc(m.desc) + '</span>' : '') + '</span>' +
+              '<span class="num">' + n + (n === 1 ? ' stad' : ' städer') + '</span></div>' +
+              (n ? '<div class="mast' + (mi.gold ? ' gold' : '') + '" title="' + (mi.gold ? 'Full behärskning' : 'Behärskning ' + pct + ' %') + '"><div class="bar"><i style="width:' + pct + '%"></i></div><span>' + (mi.gold ? '★ ' : '') + pct + ' %</span></div>' : '') +
+            '</button>';
+    if(m.quick) html += '<div class="divider"></div>';
+  });
+  $('modes').innerHTML = html;
+}
+
+$('level').addEventListener('input', function(){
+  level = +this.value;
+  try{ localStorage.setItem(LEVEL_KEY, String(level)); }catch(e){}
+  renderMenu();   // only #modes is redrawn, so the slider keeps focus while dragging
+});
+
+$('modes').addEventListener('click', function(e){
+  var b = e.target.closest('button.opt'); if(!b) return;
+  startGame(MODES[+b.getAttribute('data-i')]);
+});
+
+/* --- Game --- */
+function show(i){
+  var c = order[i];
+  $('city').textContent = c.stad; $('hint').textContent = c.land;
+  $('count').textContent = (i+1) + ' / ' + order.length;
+  $('msg').textContent = 'Tryck på jordgloben för att sätta din nål.';
+  $('btn').textContent = 'Kontrollera svar'; $('btn').disabled = true;
+}
+
+function startGame(mode){
+  if(!mode.pool.length) return;
+  currentMode = mode;
+  masteryBefore = masteryInfo(mode.pool);   // for the "how much did it improve" figure on the results screen
+  order = pickWeighted(mode.pool, mode.rounds);
+  idx = 0;
+  results = [];
+
+  t0 = Date.now();
+  tick();
+  clearInterval(timerId);
+  timerId = setInterval(tick, 500);
+
+  $('menu').classList.remove('on');
+  $('end').classList.remove('on'); document.body.classList.remove('ov');
+  G.next(mode.view);
+  show(0);
+}
+
+function check(){
+  var c = order[idx], g = G.guess, d = hav(g.lat, g.lon, c.lat, c.lon), acc = accuracy(d), ok = d < CORRECT_KM;
+  results.push({ name:c.stad, km:d, acc:acc, ok:ok });
+  learn(c, d);
+  if(ok){ seen[cityKey(c)] = 1; saveSeen(); }   // only a correct answer counts as "seen"; missed cities stay in the running
+  play(d <= VERYCORRECT_KM ? 'verycorrect' : ok ? 'correct' : 'wrong');
+  G.reveal(c);
+  $('msg').innerHTML = '<b>' + fmt(d) + ' km ifrån</b><br>' + (ok ? 'Rätt!' : 'Inte inom ' + CORRECT_KM + ' km') +
+    '<br><span class="g">●</span> din gissning &nbsp; <span class="t">●</span> rätt plats';
+  $('btn').textContent = idx === order.length-1 ? 'Visa resultat' : 'Nästa plats';
+}
+
+function finish(){
+  clearInterval(timerId); tick();
+  var right = results.filter(function(r){ return r.ok; }).length,
+      acc = results.reduce(function(s,r){ return s + r.acc; }, 0)/results.length,
+      avg = results.reduce(function(s,r){ return s + r.km; }, 0)/results.length;
+  play(avg <= SUCCESS_AVG_KM ? 'success' : 'defeat');
+  $('rTitle').textContent = 'Resultat: ' + currentMode.label;
+  $('rScore').textContent = right + ' / ' + results.length;
+  $('rAcc').textContent = Math.round(acc) + '%';
+  $('rTime').textContent = clock(Date.now() - t0);
+  $('rAvg').textContent = fmt(avg) + ' km';
+  var after = masteryInfo(currentMode.pool), m0 = masteryBefore.pct, m1 = after.pct, dm = m1 - m0, el = $('rMast');
+  el.textContent = (dm > 0 ? '+' : dm < 0 ? '−' : '') + Math.abs(dm) + ' %';
+  el.className = dm > 0 ? 'ok' : dm < 0 ? 'no' : '';
+  $('rMastRange').textContent = (masteryBefore.gold ? '★ ' : '') + m0 + ' → ' + (after.gold ? '★ ' : '') + m1 + ' %';
+  var gn = $('rGold'); gn.style.display = (after.gold && !masteryBefore.gold) ? 'block' : 'none';
+  gn.textContent = '★ Full behärskning: ' + currentMode.label + '!';
+  $('rRows').innerHTML = results.map(function(r){
+    return '<tr><td class="' + (r.ok ? 'ok' : 'no') + '">' + esc(r.name) + '</td><td class="n">' + fmt(r.km) +
+           ' km</td><td class="n">' + Math.round(r.acc) + '%</td></tr>';
+  }).join('');
+  $('end').classList.add('on'); document.body.classList.add('ov');
+}
+
+$('btn').addEventListener('click', function(){
+  if(!G.locked){ if(G.guess) check(); }
+  else if(idx < order.length-1){ idx++; G.next(currentMode.view); show(idx); }
+  else finish();
+});
+$('again').addEventListener('click', function(){ startGame(currentMode); });
+$('toMenu').addEventListener('click', function(){ G.next(); showMenu(); });
+
+// Space or Enter does the same as the main button (the end screen's button when it is open).
+// While the menu is open the keys are left alone, so Tab + Enter works on the menu buttons.
+document.addEventListener('keydown', function(e){
+  if((e.key !== 'Enter' && e.key !== ' ') || e.repeat) return;
+  if(e.target.tagName === 'BUTTON') return;      // a focused button already handles these keys itself
+  if($('menu').classList.contains('on')) return;
+  e.preventDefault();
+  ($('end').classList.contains('on') ? $('again') : $('btn')).click();
+});
+
+function fail(title, detail){ $('city').textContent = title; $('msg').textContent = detail; }
+
+function boot(){
+  if(!window.THREE) return fail('Three.js hittades inte', THREE_SRC + ' laddades men definierar inte THREE. Använd den klassiska versionen (t.ex. r128).');
+  if(!CITIES.length) return fail('Fil saknas', 'Kunde inte läsa platser från platser.js. Kontrollera att filen ligger i samma mapp.');
+  try{
+    G = createGlobe($('geo'), function(){
+      $('btn').disabled = false;
+      $('msg').textContent = 'Tryck igen för att flytta nålen, eller kontrollera svaret.';
+    });
+    renderSun();
+    showMenu();
+  }catch(e){
+    fail('Kunde inte starta', (e && e.message) ? e.message : String(e));
+  }
+}
+
+(function loadThree(){
+  if(window.THREE) return boot();
+  var s = document.createElement('script');
+  s.src = THREE_SRC; s.onload = boot;
+  s.onerror = function(){ fail('Fil saknas', 'Kunde inte ladda ' + THREE_SRC + ' från den här mappen.'); };
+  document.head.appendChild(s);
+})();
+})();
