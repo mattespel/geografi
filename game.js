@@ -1,3 +1,10 @@
+/* ==========================================================================
+   GLOBE QUIZ 
+   Needs, in the same folder as this file:
+     three.min.js, earth.avif, platser.js, stars.js
+   Structure:
+     1. SETTINGS   2. QUESTIONS   3. HELPERS   4. GLOBE ENGINE   5. MENU & GAME
+   ========================================================================== */
 (function(){
 'use strict';
 
