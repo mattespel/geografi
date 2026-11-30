@@ -188,10 +188,6 @@ function starColor(bv){
 
   var CONST_OPACITY = 0.18;   // faintness of the lines (0-1)
 
-window.CONSTELLATIONS = [
-    // constellation data
-];
-
 function buildConstellations(){
   var segs = [], name, i;
   for(name in window.CONSTELLATIONS) for(i = 0; i < window.CONSTELLATIONS[name].length; i++) segs.push(window.CONSTELLATIONS[name][i]);
