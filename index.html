@@ -329,6 +329,43 @@ function starColor(bv){
   return [r, g, b].map(function(x){ return 1 + (clamp(x, 0, 255)/255 - 1)*STAR_COLOR; });
 }
 
+  var CONST_OPACITY = 0.18;   // faintness of the lines (0-1)
+
+// each constellation is a list of line segments, each segment [ra1, dec1, ra2, dec2] in degrees
+var CONSTELLATIONS = {
+  bigDipper: [
+    [165.93,61.75, 165.46,56.38], [165.46,56.38, 178.46,53.69], [178.46,53.69, 183.86,57.03],
+    [183.86,57.03, 165.93,61.75], [183.86,57.03, 193.51,55.96], [193.51,55.96, 200.98,54.93],
+    [200.98,54.93, 206.89,49.31]
+  ],
+  orion: [
+    [88.79,7.41, 85.19,-1.94], [81.28,6.35, 83.00,-0.30], [85.19,-1.94, 84.05,-1.20],
+    [84.05,-1.20, 83.00,-0.30], [85.19,-1.94, 86.94,-9.67], [83.00,-0.30, 78.63,-8.20],
+    [88.79,7.41, 81.28,6.35]
+  ],
+  cassiopeia: [
+    [2.29,59.15, 10.13,56.54], [10.13,56.54, 14.18,60.72],
+    [14.18,60.72, 21.45,60.24], [21.45,60.24, 28.60,63.67]
+  ]
+};
+
+function buildConstellations(){
+  var segs = [], name, i;
+  for(name in CONSTELLATIONS) for(i = 0; i < CONSTELLATIONS[name].length; i++) segs.push(CONSTELLATIONS[name][i]);
+  var pos = new Float32Array(segs.length*6);
+  segs.forEach(function(s, k){
+    var a = vec(s[1], s[0], STAR_RADIUS), b = vec(s[3], s[2], STAR_RADIUS);
+    pos.set([a.x, a.y, a.z, b.x, b.y, b.z], k*6);
+  });
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  var lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+    color: 0x9bb8d6, transparent: true, opacity: CONST_OPACITY, depthWrite: false
+  }));
+  lines.frustumCulled = false;
+  return lines;
+}
+
 // One Points object with every star (a single draw call). Returns null if stars.js is missing or empty.
 function buildStars(pxRatio){
   var S = window.STARS, i, k = 0, n = 0;
@@ -379,6 +416,7 @@ function buildStars(pxRatio){
   var sky = new THREE.Group();
   sky.rotation.y = skyTurn()*R;     // turning about the polar axis by t adds t to every longitude
   sky.add(pts);
+  sky.add(buildConstellations());
   return sky;
 }
 
