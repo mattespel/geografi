@@ -261,7 +261,7 @@ function buildStars(pxRatio){
 
 function textureList(){
   var m = ('0' + (new Date().getMonth() + 1)).slice(-2);
-  return TEXTURE_MONTHLY ? [TEXTURE_DIR + 'earth_' + m + '.avif', TEXTURE_SRC] : [TEXTURE_SRC];
+  return TEXTURE_MONTHLY ? [TEXTURE_DIR + '_earth_' + m + '.avif', TEXTURE_SRC] : [TEXTURE_SRC];
 }
 function fullUrl(p){ try{ return new URL(p, location.href).href; }catch(e){ return p; } }
 function shuffle(a){
