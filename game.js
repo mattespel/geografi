@@ -42,8 +42,8 @@ var COL_LINE = 0x9fd0ff, COL_SKY = 0x4f8fd0, COL_SUN = 0xffa040;
 var NIGHTGLOW = 0.04;        // limb glow brightness on the side facing away from the sun (0 = none, 1 = same as day side)
 var FIT = 0.7, TANH = Math.tan(17.5 * R);
 var TEXTURE_SRC = 'earth.avif', THREE_SRC = 'three.min.js';
-var TEXTURE_MONTHLY = true;  // true: load textures/earth_01.avif … earth_12.avif for the current month (TEXTURE_SRC is the fallback if that file is missing)
-var TEXTURE_DIR = 'textures/';
+var TEXTURE_MONTHLY = true;
+var TEXTURE_DIR = 'assets/textures/';
 var COL_GUESS = 0xd1432b, COL_TRUTH = 0x1c8a5a, COL_ARC = 0xffd24a;
 
 // Scoring
