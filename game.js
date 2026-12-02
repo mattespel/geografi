@@ -26,7 +26,7 @@ var STAR_COLOR  = 0.5;       // 0 = all stars white, 1 = full star colours
 var CAM_FAR     = 1000;      // camera far plane
 
 // City lights on the night side: NASA Black Marble image (same equirectangular projection as the day textures)
-var NIGHT_TEXTURE = 'textures/earth_night.avif';   // if the file is missing there are simply no lights
+var NIGHT_TEXTURE = 'assets/textures/earth_night_4k.avif';   // if the file is missing there are simply no lights
 var LIGHTS = 1.0;            // brightness of the lights (raise for stronger glow, 0 = none)
 var NIGHT_BLACK = 0.07;      // ignore night-image pixels darker than this (0-1), so a not-quite-black ocean (e.g. #04060f) adds no tint
 
