@@ -55,8 +55,8 @@ var ZERO_KM   = 4000;        // distance at which a round's accuracy reaches 0%
 var QUICK_ROUNDS = 10;       // cities in "Hela världen"
 var CATEGORY_ROUNDS = 10;    // cities per round in a continent game. Set to 0 to play ALL cities of the continent.
 // Memory strength (one number per city, 0 = unknown, 1 = mastered)
-var RISE = 0.35;             // how far strength moves toward the target after a good answer
-var FALL = 0.50;             // ...after a bad answer (faster than RISE, so a lucky guess doesn't count for much)
+var RISE = 0.50;             // how far strength moves toward the target after a good answer
+var FALL = 0.50;             // ...after a bad answer
 var NEAR_MISS_MAX = 0.5;     // a wrong-but-close guess gives at most this target strength
 var NEAR_MISS_KM = 2000;     // distance at which a miss is worth nothing
 // Gold star: a category counts as fully mastered (shown as 100 % with a star) when the average strength is at least
