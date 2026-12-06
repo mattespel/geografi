@@ -80,6 +80,8 @@ var MASTERY_TARGET_DAYS = 30;
 // (0.60 is a stability of about 8 days)
 var MASTER_AVG = 0.95;
 var MASTER_MIN = 0.60;
+// Results screen: if mastery rose by less than this many percentage points, show a tip to play again another day
+var TIP_BELOW = 0.5;
 // One-time migration from the old strength model (v1): strength s (0..1) becomes stability MASTERY_TARGET_DAYS^s,
 // which keeps the displayed mastery percentages the same. The old data is left untouched in localStorage.
 var OLD_STORE_KEY = 'jordglobsquiz.styrka.v1';
@@ -285,6 +287,7 @@ function shuffle(a){
 }
 function accuracy(km){ return clamp(100*(1 - km/ZERO_KM), 0, 100); }
 function fmt(n){ return Math.round(n).toLocaleString('sv'); }
+function fmt1(n){ return n.toLocaleString('sv', { minimumFractionDigits:1, maximumFractionDigits:1 }); }   // 12,3
 function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 
 /* ---------- 4. GLOBE ENGINE ---------- */
@@ -766,11 +769,12 @@ function cityMastery(e){
 
 // What the menu and results screen show: {pct, gold}. Gold = fully mastered (100 %, star); otherwise at most 99 %
 function masteryInfo(pool){
-  if(!pool.length) return { pct:0, gold:false };
+  if(!pool.length) return { pct:0, exact:0, gold:false };
   var m = pool.map(function(c){ return cityMastery(entryOf(c)); }),
       avg = m.reduce(function(s, x){ return s + x; }, 0) / m.length,
       gold = avg >= MASTER_AVG && m.every(function(x){ return x >= MASTER_MIN; });
-  return { pct: gold ? 100 : Math.min(99, Math.round(avg*100)), gold: gold };
+  // pct: whole percent for the menu. exact: unrounded percent for the results screen (never shows 100,0 without the star)
+  return { pct: gold ? 100 : Math.min(99, Math.round(avg*100)), exact: gold ? 100 : Math.min(99.9, avg*100), gold: gold };
 }
 
 /* --- Menu: the list of game modes is built from the data in platser.js --- */
@@ -905,12 +909,21 @@ function finish(){
   $('rAcc').textContent = Math.round(acc) + '%';
   $('rTime').textContent = clock(Date.now() - t0);
   $('rAvg').textContent = fmt(avg) + ' km';
-  var after = masteryInfo(currentMode.pool), m0 = masteryBefore.pct, m1 = after.pct, dm = m1 - m0, el = $('rMast');
-  el.textContent = (dm > 0 ? '+' : dm < 0 ? '−' : '') + Math.abs(dm) + ' %';
-  el.className = dm > 0 ? 'ok' : dm < 0 ? 'no' : '';
-  $('rMastRange').textContent = (masteryBefore.gold ? '★ ' : '') + m0 + ' → ' + (after.gold ? '★ ' : '') + m1 + ' %';
+  var after = masteryInfo(currentMode.pool), m0 = masteryBefore.exact, m1 = after.exact, dm = m1 - m0, el = $('rMast');
+  el.textContent = (dm >= 0.05 ? '+' : dm <= -0.05 ? '−' : '') + fmt1(Math.abs(dm)) + ' %';
+  el.className = dm >= 0.05 ? 'ok' : dm <= -0.05 ? 'no' : '';
+  $('rMastRange').textContent = (masteryBefore.gold ? '★ ' : '') + fmt1(m0) + ' → ' + (after.gold ? '★ ' : '') + fmt1(m1) + ' %';
   var gn = $('rGold'); gn.style.display = (after.gold && !masteryBefore.gold) ? 'block' : 'none';
   gn.textContent = '★ Full behärskning: ' + currentMode.label + '!';
+  // Tip when mastery barely moved (stability grows slowly within one day); created here so no HTML change is needed
+  var tip = $('rTip');
+  if(!tip){
+    tip = document.createElement('div'); tip.id = 'rTip';
+    tip.style.cssText = 'margin-top:10px;text-align:center;font-size:.9em;opacity:.85';
+    gn.parentNode.insertBefore(tip, gn.nextSibling);
+  }
+  tip.textContent = 'Spela på nytt om någon dag för att fortsätta öka behärskningen!';
+  tip.style.display = (dm < TIP_BELOW && !after.gold) ? 'block' : 'none';
   $('rRows').innerHTML = results.map(function(r){
     return '<tr><td class="' + (r.ok ? 'ok' : 'no') + '">' + esc(r.name) + '</td><td class="n">' + fmt(r.km) +
            ' km</td><td class="n">' + Math.round(r.acc) + '%</td></tr>';
