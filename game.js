@@ -54,24 +54,38 @@ var ZERO_KM   = 4000;        // distance at which a round's accuracy reaches 0%
 // Menu / game length
 var QUICK_ROUNDS = 10;       // cities in "Hela världen"
 var CATEGORY_ROUNDS = 10;    // cities per round in a continent game. Set to 0 to play ALL cities of the continent.
-// Memory strength (one number per city, 0 = unknown, 1 = mastered)
-var RISE = 0.50;             // how far strength moves toward the target after a good answer
-var FALL = 0.50;             // ...after a bad answer
-var NEAR_MISS_MAX = 0.5;     // a wrong-but-close guess gives at most this target strength
-var NEAR_MISS_KM = 2000;     // distance at which a miss is worth nothing
-// Gold star: a category counts as fully mastered (shown as 100 % with a star) when the average strength is at least
+
+// Spaced repetition (same model as the English app)
+// Each city has a "stability": the number of days until the chance of remembering it has dropped to 50 %.
+// The chance right now is  0.5 ^ (days since last seen / stability), computed when needed, never stored.
+var STORE_KEY = 'jordglobsquiz.framsteg.v2';   // new key: the data has a different shape from v1
+var MS_PER_DAY = 86400000;
+var MIN_STABILITY = 1;       // days, floor after a wrong answer
+var MAX_STABILITY = 365;     // days, cap
+var LAPSE_FACTOR = 0.4;      // a wrong answer multiplies stability by this
+var GAIN = 2.5;              // largest stability increase for a correct answer (placing a pin = production)
+var ALMOST_GAIN = 1.2;       // increase for a near miss
+var FIRST_STABILITY = 3;     // first meeting with a city: correct
+var FIRST_ALMOST = 1.2;      // first meeting with a city: near miss
+var ALMOST_KM = 500;         // closer than this (but not within CORRECT_KM) counts as a near miss
+// Selection weights
+var NEW_WEIGHT = 1;          // cities never seen
+var FAILED_WEIGHT = 1.5;     // cities last answered wrongly
+var WEIGHT_FLOOR = 0.02;     // everything else: floor + (1 - recall)^2
+var SEEN_TODAY_FACTOR = 0.1; // cities answered correctly today are rarely drawn again
+// Mastery: a city counts as fully mastered at this many days of stability (logarithmic scale)
+var MASTERY_TARGET_DAYS = 30;
+// Gold star: a category counts as fully mastered (shown as 100 % with a star) when the average mastery is at least
 // MASTER_AVG and no single city is below MASTER_MIN. Below that, the displayed percentage never goes above 99.
+// (0.60 is a stability of about 8 days)
 var MASTER_AVG = 0.95;
-var MASTER_MIN = 0.60;       // roughly "answered correctly at least three times" (0.35 → 0.58 → 0.73)
-var WEIGHT_FLOOR = 0.1;      // known cities still get this much chance of being drawn (weak ones get up to 1.1)
-var STORE_KEY = 'jordglobsquiz.styrka.v1';
-// Fewer repeats: cities already answered correctly this session get this fraction of their normal chance until every city in the pool has been answered correctly (1 = off)
-var SEEN_FACTOR = 0.1;
-var SEEN_KEY = 'jordglobsquiz.sedda.v1';   // kept in sessionStorage: lasts until the tab is closed
-// Forgetting: the first FADE_AFTER_DAYS days away are free; after that every city loses FADE_PER_DAY (relative) per extra day
-var FADE_PER_DAY = 0.01;     // 1% of current strength per day
-var FADE_AFTER_DAYS = 3;     // grace period: 3 days away = no loss, 4 days = 1%, 10 days = ~7%
-var FADE_KEY = 'jordglobsquiz.sistaspel.v1';
+var MASTER_MIN = 0.60;
+// One-time migration from the old strength model (v1): strength s (0..1) becomes stability MASTERY_TARGET_DAYS^s,
+// which keeps the displayed mastery percentages the same. The old data is left untouched in localStorage.
+var OLD_STORE_KEY = 'jordglobsquiz.styrka.v1';
+var OLD_FADE_KEY = 'jordglobsquiz.sistaspel.v1';   // when the player last played (used as "last seen" for migrated cities)
+var MIGRATED_KEY = 'jordglobsquiz.migrerad.v1';
+
 // Sun (day/night shading) toggle, remembered between visits. The sun is ON the first time.
 var SUN_KEY = 'jordglobsquiz.sol.v1';
 // Sounds (files in the sound/ folder next to this file)
@@ -186,7 +200,7 @@ function starColor(bv){
   return [r, g, b].map(function(x){ return 1 + (clamp(x, 0, 255)/255 - 1)*STAR_COLOR; });
 }
 
-  var CONST_OPACITY = 0.18;   // faintness of the lines (0-1)
+var CONST_OPACITY = 0.18;   // faintness of the lines (0-1)
 
 function buildConstellations(){
   var segs = [], name, i;
@@ -382,18 +396,17 @@ function createGlobe(host, onPlace){
   var unitSphere = new THREE.SphereGeometry(1,16,12), ray = new THREE.Raycaster();
 
   G.home = function(){
+    // Initial view when the page loads: centred roughly on Europe
+    var europe = { lat: 50, lon: 15 };
 
-  // Initial view when the page loads: centred roughly on Europe
-  var europe = { lat: 50, lon: 15 };
+    globe.rotation.x = europe.lat * R;
+    globe.rotation.y = -Math.PI/2 - europe.lon * R;
+    globe.rotation.z = 0;
 
-  globe.rotation.x = europe.lat * R;
-  globe.rotation.y = -Math.PI/2 - europe.lon * R;
-  globe.rotation.z = 0;
-
-  G.camZ = DEFZ;
-  cam.position.z = DEFZ;
-  G.target = null;
-};
+    G.camZ = DEFZ;
+    cam.position.z = DEFZ;
+    G.target = null;
+  };
   G.home();
 
   // Between questions: a region game glides to its region; a global game stays where it is and just zooms out
@@ -414,20 +427,20 @@ function createGlobe(host, onPlace){
       busy = true;
     }
     if(G.dragRot){
-  var dx = wrap(G.dragRot.y - globe.rotation.y);
-  var dy = G.dragRot.x - globe.rotation.x;
+      var dx = wrap(G.dragRot.y - globe.rotation.y);
+      var dy = G.dragRot.x - globe.rotation.x;
 
-  globe.rotation.y += dx * 0.33;
-  globe.rotation.x += dy * 0.33;
+      globe.rotation.y += dx * 0.33;
+      globe.rotation.x += dy * 0.33;
 
-  if(Math.abs(dx) + Math.abs(dy) < 0.001){
-    globe.rotation.y = G.dragRot.y;
-    globe.rotation.x = G.dragRot.x;
-    G.dragRot = null;
-  } else {
-    busy = true;
-  }
-}
+      if(Math.abs(dx) + Math.abs(dy) < 0.001){
+        globe.rotation.y = G.dragRot.y;
+        globe.rotation.x = G.dragRot.x;
+        G.dragRot = null;
+      } else {
+        busy = true;
+      }
+    }
     var dz = G.camZ - cam.position.z;
     if(Math.abs(dz) > .0005){ cam.position.z += dz*.15; busy = true; }
 
@@ -561,10 +574,10 @@ function createGlobe(host, onPlace){
     G.moved = true;
     var k = .0055*(G.camZ-1)/3.2;
     if(!G.dragRot){
-  G.dragRot = { x:globe.rotation.x, y:globe.rotation.y };
-}
+      G.dragRot = { x:globe.rotation.x, y:globe.rotation.y };
+    }
     G.dragRot.y += (e.clientX-d.lx)*k;
-G.dragRot.x = clampTilt(G.dragRot.x + (e.clientY-d.ly)*k);
+    G.dragRot.x = clampTilt(G.dragRot.x + (e.clientY-d.ly)*k);
     d.lx = e.clientX; d.ly = e.clientY; kick();
   });
   cv.addEventListener('pointerup', function(e){
@@ -648,63 +661,116 @@ function renderLevel(){
   $('levelDesc').textContent = LEVELS[level].desc;
 }
 
-/* --- Memory strength, saved in localStorage --- */
-var memory = (function(){ try{ return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; }catch(e){ return {}; } })();
-function saveMemory(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(memory)); }catch(e){} }
+/* --- Spaced repetition, saved in localStorage --- */
+var progress = (function(){
+  try{
+    var data = JSON.parse(localStorage.getItem(STORE_KEY)), ok = {};
+    if(data && typeof data === 'object' && !Array.isArray(data)){
+      Object.keys(data).forEach(function(k){
+        var e = data[k];
+        if(e && Number.isFinite(e.stability) && e.stability > 0 && Number.isFinite(e.lastSeen)) ok[k] = e;
+      });
+    }
+    return ok;
+  }catch(e){ return {}; }
+})();
+function saveProgress(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(progress)); }catch(e){} }
 function cityKey(c){ return c.stad + '|' + c.land; }
-function strengthOf(c){ var v = memory[cityKey(c)]; return typeof v === 'number' ? v : 0; }
+function entryOf(c){ return progress[cityKey(c)]; }
+
+// One-time migration from the old strength model. Runs once per browser (see MIGRATED_KEY), and never
+// overwrites progress that already exists in the new format.
+function migrateOldProgress(){
+  try{
+    if(localStorage.getItem(MIGRATED_KEY)) return;
+    localStorage.setItem(MIGRATED_KEY, '1');                    // set first, so a failure below is never retried forever
+    if(Object.keys(progress).length) return;                    // already has new-format data: leave it alone
+    var old = JSON.parse(localStorage.getItem(OLD_STORE_KEY));
+    if(!old || typeof old !== 'object' || Array.isArray(old)) return;
+    var now = Date.now(), last = parseInt(localStorage.getItem(OLD_FADE_KEY), 10);
+    if(isNaN(last) || last > now) last = now;                   // the old "last played" time; the clock keeps running from there
+    Object.keys(old).forEach(function(k){
+      var s = old[k];
+      if(typeof s !== 'number' || !(s > 0)) return;             // strength 0 = never really known: treat as unseen
+      progress[k] = {
+        stability: clamp(Math.pow(MASTERY_TARGET_DAYS, clamp(s, 0, 1)), MIN_STABILITY, MAX_STABILITY),
+        lastSeen: last, reps: 1, lapses: 0
+      };
+    });
+    saveProgress();
+  }catch(e){}
+}
+migrateOldProgress();
+
+// Chance of remembering right now. Nothing is stored for forgetting: it is computed when needed.
+function recallProbability(e, now){
+  var days = Math.max(0, (now - e.lastSeen)/MS_PER_DAY);
+  return Math.pow(0.5, days / e.stability);
+}
+
+// 1 = correct, 0.5 = near miss, 0 = wrong
+function pointsFor(km){ return km < CORRECT_KM ? 1 : km < ALMOST_KM ? 0.5 : 0; }
+
+function updateEntry(e, points, now){
+  if(!e){   // first meeting: fixed starting stability
+    if(points === 1)   return { stability: FIRST_STABILITY, lastSeen: now, reps: 1, lapses: 0 };
+    if(points === 0.5) return { stability: FIRST_ALMOST,    lastSeen: now, reps: 1, lapses: 0 };
+    return { stability: MIN_STABILITY, lastSeen: now, reps: 0, lapses: 1, failed: true };
+  }
+  if(points === 0){
+    e.stability = Math.max(MIN_STABILITY, e.stability * LAPSE_FACTOR);
+    e.lapses++; e.failed = true;
+  } else {
+    // The gain scales with how much had actually been forgotten, so repeating a city
+    // right after a correct answer gives almost nothing.
+    var r = recallProbability(e, now), g = points === 1 ? GAIN : ALMOST_GAIN;
+    e.stability = Math.min(MAX_STABILITY, e.stability * (1 + (g - 1)*(1 - r)));
+    e.reps++; delete e.failed;
+  }
+  e.lastSeen = now;
+  return e;
+}
+
 function learn(c, km){
-  var target = km < CORRECT_KM ? 1 : NEAR_MISS_MAX * clamp(1 - km/NEAR_MISS_KM, 0, 1),
-      v = strengthOf(c);
-  v += (target > v ? RISE : FALL) * (target - v);
-  memory[cityKey(c)] = Math.round(v*1000)/1000;
-  saveMemory();
-  stamp(Date.now());   // remember when the player last played
+  var k = cityKey(c);
+  progress[k] = updateEntry(progress[k], pointsFor(km), Date.now());
+  saveProgress();
 }
-var seen = (function(){ try{ return JSON.parse(sessionStorage.getItem(SEEN_KEY)) || {}; }catch(e){ return {}; } })();
-function saveSeen(){ try{ sessionStorage.setItem(SEEN_KEY, JSON.stringify(seen)); }catch(e){} }
-function mastery(pool){
-  return pool.reduce(function(sum, c){ return sum + strengthOf(c); }, 0) / pool.length;
+
+function seenToday(e, now){ return new Date(e.lastSeen).toDateString() === new Date(now).toDateString(); }
+
+function weightOf(c, now){
+  var e = entryOf(c);
+  if(!e) return NEW_WEIGHT;
+  if(e.failed) return FAILED_WEIGHT;
+  var w = WEIGHT_FLOOR + Math.pow(1 - recallProbability(e, now), 2);
+  return seenToday(e, now) ? w * SEEN_TODAY_FACTOR : w;
 }
-/* --- Forgetting: one global fade, applied once when the page opens after a break --- */
-function stamp(t){ try{ localStorage.setItem(FADE_KEY, String(t)); }catch(e){} }
-function applyFade(){
-  var now = Date.now(), last = NaN;
-  try{ last = parseInt(localStorage.getItem(FADE_KEY), 10); }catch(e){}
-  if(isNaN(last) || last > now){ stamp(now); return; }   // first visit (or clock set back): start counting from now
-  var days = Math.floor((now - last)/864e5) - FADE_AFTER_DAYS;   // only the days beyond the grace period count
-  if(days < 1) return;
-  var f = Math.pow(1 - FADE_PER_DAY, days);
-  Object.keys(memory).forEach(function(k){ memory[k] = Math.round(memory[k]*f*1000)/1000; });
-  saveMemory();
-  stamp(last + days*864e5);    // move the clock on by the days just charged; the grace period keeps counting from the real last play
+
+// Draw n cities without replacement, weighted (Efraimidis–Spirakis), then shuffle the order
+function pickWeighted(pool, n){
+  var now = Date.now();
+  var chosen = pool
+    .map(function(c){ return { c:c, key: Math.pow(Math.random(), 1/weightOf(c, now)) }; })
+    .sort(function(a, b){ return b.key - a.key; })
+    .slice(0, Math.min(n, pool.length))
+    .map(function(x){ return x.c; });
+  return shuffle(chosen);
 }
-applyFade();
+
+// 0 (never seen, or 1 day of stability) to 1 (stability of MASTERY_TARGET_DAYS or more)
+function cityMastery(e){
+  if(!e) return 0;
+  return clamp(Math.log(e.stability)/Math.log(MASTERY_TARGET_DAYS), 0, 1);
+}
 
 // What the menu and results screen show: {pct, gold}. Gold = fully mastered (100 %, star); otherwise at most 99 %
 function masteryInfo(pool){
   if(!pool.length) return { pct:0, gold:false };
-  var avg = mastery(pool),
-      gold = avg >= MASTER_AVG && pool.every(function(c){ return strengthOf(c) >= MASTER_MIN; });
+  var m = pool.map(function(c){ return cityMastery(entryOf(c)); }),
+      avg = m.reduce(function(s, x){ return s + x; }, 0) / m.length,
+      gold = avg >= MASTER_AVG && m.every(function(x){ return x >= MASTER_MIN; });
   return { pct: gold ? 100 : Math.min(99, Math.round(avg*100)), gold: gold };
-}
-
-// Draw n cities without replacement; weaker cities are more likely to be drawn
-function pickWeighted(pool, n){
-  // Once every city in the pool has appeared, start a fresh deck
-  if(pool.every(function(c){ return seen[cityKey(c)]; })){
-    pool.forEach(function(c){ delete seen[cityKey(c)]; }); saveSeen();
-  }
-  var items = pool.map(function(c){
-    return { c:c, w: (WEIGHT_FLOOR + 1 - strengthOf(c)) * (seen[cityKey(c)] ? SEEN_FACTOR : 1) };
-  }), out = [];
-  n = Math.min(n, items.length);
-  while(out.length < n){
-    var total = items.reduce(function(sum, x){ return sum + x.w; }, 0), r = Math.random()*total, i = 0;
-    for(; i < items.length-1; i++){ r -= items[i].w; if(r <= 0) break; }
-    out.push(items.splice(i, 1)[0].c);
-  }
-  return shuffle(out);
 }
 
 /* --- Menu: the list of game modes is built from the data in platser.js --- */
@@ -821,7 +887,6 @@ function check(){
   var c = order[idx], g = G.guess, d = hav(g.lat, g.lon, c.lat, c.lon), acc = accuracy(d), ok = d < CORRECT_KM;
   results.push({ name:c.stad, km:d, acc:acc, ok:ok });
   learn(c, d);
-  if(ok){ seen[cityKey(c)] = 1; saveSeen(); }   // only a correct answer counts as "seen"; missed cities stay in the running
   play(d <= VERYCORRECT_KM ? 'verycorrect' : ok ? 'correct' : 'wrong');
   G.reveal(c);
   $('msg').innerHTML = '<b>' + fmt(d) + ' km ifrån</b><br>' + (ok ? 'Rätt!' : 'Inte inom ' + CORRECT_KM + ' km') +
