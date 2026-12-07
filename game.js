@@ -63,9 +63,9 @@ var MS_PER_DAY = 86400000;
 var MIN_STABILITY = 1;       // days, floor after a wrong answer
 var MAX_STABILITY = 365;     // days, cap
 var LAPSE_FACTOR = 0.4;      // a wrong answer multiplies stability by this
-var GAIN = 2.5;              // largest stability increase for a correct answer (placing a pin = production)
+var GAIN = 5.0;              // largest stability increase for a correct answer (placing a pin = production)
 var ALMOST_GAIN = 1.2;       // increase for a near miss
-var FIRST_STABILITY = 3;     // first meeting with a city: correct
+var FIRST_STABILITY = 5;     // first meeting with a city: correct
 var FIRST_ALMOST = 1.2;      // first meeting with a city: near miss
 var ALMOST_KM = 500;         // closer than this (but not within CORRECT_KM) counts as a near miss
 // Selection weights: a weighted draw where cities that are due for repetition weigh by far the most,
@@ -77,7 +77,7 @@ var NEW_WEIGHT = 1;          // cities never seen
 var WEIGHT_FLOOR = 0.02;     // cities that are known: floor + (1 - recall)^2
 var SEEN_TODAY_FACTOR = 0.1; // known cities answered today are rarely drawn again
 // Mastery: a city counts as fully mastered at this many days of stability (logarithmic scale)
-var MASTERY_TARGET_DAYS = 30;
+var MASTERY_TARGET_DAYS = 60;
 // Gold star: a category counts as fully mastered (shown as 100 % with a star) when the average mastery is at least
 // MASTER_AVG and no single city is below MASTER_MIN. Below that, the displayed percentage never goes above 99.
 // (0.60 is a stability of about 8 days)
