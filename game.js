@@ -935,9 +935,13 @@ function finish(){
   $('rAcc').textContent = Math.round(acc) + '%';
   $('rTime').textContent = clock(Date.now() - t0);
   $('rAvg').textContent = fmt(avg) + ' km';
-  var after = masteryInfo(currentMode.pool), m0 = masteryBefore.exact, m1 = after.exact, dm = m1 - m0, el = $('rMast');
-  el.textContent = (dm >= 0.05 ? '+' : dm <= -0.05 ? '−' : '') + fmt1(Math.abs(dm)) + ' %';
-  el.className = dm >= 0.05 ? 'ok' : dm <= -0.05 ? 'no' : '';
+  // Round the two values to one decimal FIRST and take the difference of the rounded values, so the change
+  // always matches the numbers shown next to it (59,3 → 59,5 gives +0,2, never +0,1)
+  var after = masteryInfo(currentMode.pool), el = $('rMast'),
+      m0 = Math.round(masteryBefore.exact*10)/10, m1 = Math.round(after.exact*10)/10,
+      dm = Math.round((m1 - m0)*10)/10;
+  el.textContent = (dm > 0 ? '+' : dm < 0 ? '−' : '') + fmt1(Math.abs(dm)) + ' %';
+  el.className = dm > 0 ? 'ok' : dm < 0 ? 'no' : '';
   $('rMastRange').textContent = (masteryBefore.gold ? '★ ' : '') + fmt1(m0) + ' → ' + (after.gold ? '★ ' : '') + fmt1(m1) + ' %';
   var gn = $('rGold'); gn.style.display = (after.gold && !masteryBefore.gold) ? 'block' : 'none';
   gn.textContent = '★ Full behärskning: ' + currentMode.label + '!';
