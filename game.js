@@ -608,7 +608,7 @@ function createGlobe(host, onPlace){
 }
 
 /* ---------- 5. MENU & GAME ---------- */
-var G, order, idx, results, t0, timerId, currentMode, masteryBefore;
+var G, order, idx, results, t0, timerId, currentMode, masteryBefore, saturatedAtStart;
 
 function clock(ms){ var s = Math.floor(ms/1000); return Math.floor(s/60) + ':' + ('0' + (s%60)).slice(-2); }
 function tick(){ $('timer').textContent = clock(Date.now() - t0); }
@@ -898,6 +898,7 @@ function startGame(mode){
   if(!mode.pool.length) return;
   currentMode = mode;
   masteryBefore = masteryInfo(mode.pool);   // for the "how much did it improve" figure on the results screen
+  saturatedAtStart = poolSaturated(mode.pool);   // judged BEFORE the round: the cities played now would otherwise always look saturated afterwards
   order = pickWeighted(mode.pool, mode.rounds);
   idx = 0;
   results = [];
@@ -1006,8 +1007,9 @@ function finish(){
   $('rMastRange').textContent = (masteryBefore.gold ? '★ ' : '') + fmt1(m0) + ' → ' + (after.gold ? '★ ' : '') + fmt1(m1) + ' %';
   var gn = $('rGold'); gn.style.display = (after.gold && !masteryBefore.gold) ? 'block' : 'none';
   gn.textContent = '★ Full behärskning: ' + currentMode.label + '!';
-  // Info icon after the gain, only when every city in the pool is saturated (nothing left to gain right now)
-  setupInfo(el, poolSaturated(currentMode.pool) && !after.gold);
+  // Info icon after the gain, only when every city in the pool was already saturated when the round started
+  // (so the small gain is explained by the pool, not by the round itself)
+  setupInfo(el, saturatedAtStart && !after.gold);
   $('rRows').innerHTML = results.map(function(r){
     return '<tr><td class="' + (r.ok ? 'ok' : 'no') + '">' + esc(r.name) + '</td><td class="n">' + fmt(r.km) +
            ' km</td><td class="n">' + Math.round(r.acc) + '%</td></tr>';
