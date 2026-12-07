@@ -68,11 +68,14 @@ var ALMOST_GAIN = 1.2;       // increase for a near miss
 var FIRST_STABILITY = 3;     // first meeting with a city: correct
 var FIRST_ALMOST = 1.2;      // first meeting with a city: near miss
 var ALMOST_KM = 500;         // closer than this (but not within CORRECT_KM) counts as a near miss
-// Selection weights
+// Selection weights: a weighted draw where cities that are due for repetition weigh by far the most,
+// new cities a little, and cities that are known well very little (especially if already answered today)
+var RECALL_HIGH = 0.85;      // above this chance of remembering, a city counts as "known right now"
+var RECALL_AFTER_LAPSE = 0.5; // a city last answered wrongly is held at or below this until answered correctly again
+var DUE_WEIGHT = 10;         // due for repetition (recall below RECALL_HIGH), times 1-2 depending on how forgotten it is
 var NEW_WEIGHT = 1;          // cities never seen
-var FAILED_WEIGHT = 1.5;     // cities last answered wrongly
-var WEIGHT_FLOOR = 0.02;     // everything else: floor + (1 - recall)^2
-var SEEN_TODAY_FACTOR = 0.1; // cities answered correctly today are rarely drawn again
+var WEIGHT_FLOOR = 0.02;     // cities that are known: floor + (1 - recall)^2
+var SEEN_TODAY_FACTOR = 0.1; // known cities answered today are rarely drawn again
 // Mastery: a city counts as fully mastered at this many days of stability (logarithmic scale)
 var MASTERY_TARGET_DAYS = 30;
 // Gold star: a category counts as fully mastered (shown as 100 % with a star) when the average mastery is at least
@@ -80,8 +83,9 @@ var MASTERY_TARGET_DAYS = 30;
 // (0.60 is a stability of about 8 days)
 var MASTER_AVG = 0.95;
 var MASTER_MIN = 0.60;
-// Results screen: if mastery rose by less than this many percentage points, show a tip to play again another day
-var TIP_BELOW = 0.5;
+// Results screen tip ("play again in a day or so"): shown only when every city in the played pool is saturated,
+// i.e. a correct answer right now would raise its stability by less than this fraction (0.10 = 10 %).
+var SATURATED_GAIN = 0.10;
 // One-time migration from the old strength model (v1): strength s (0..1) becomes stability MASTERY_TARGET_DAYS^s,
 // which keeps the displayed mastery percentages the same. The old data is left untouched in localStorage.
 var OLD_STORE_KEY = 'jordglobsquiz.styrka.v1';
@@ -711,6 +715,13 @@ function recallProbability(e, now){
   return Math.pow(0.5, days / e.stability);
 }
 
+// Chance of remembering right now, for selection. A city last answered wrongly is held down until answered
+// correctly again (time alone would give nearly 100 % straight after the answer).
+function recallNow(e, now){
+  var r = recallProbability(e, now);
+  return e.failed ? Math.min(r, RECALL_AFTER_LAPSE) : r;
+}
+
 // 1 = correct, 0.5 = near miss, 0 = wrong
 function pointsFor(km){ return km < CORRECT_KM ? 1 : km < ALMOST_KM ? 0.5 : 0; }
 
@@ -745,8 +756,9 @@ function seenToday(e, now){ return new Date(e.lastSeen).toDateString() === new D
 function weightOf(c, now){
   var e = entryOf(c);
   if(!e) return NEW_WEIGHT;
-  if(e.failed) return FAILED_WEIGHT;
-  var w = WEIGHT_FLOOR + Math.pow(1 - recallProbability(e, now), 2);
+  var r = recallNow(e, now);
+  if(r < RECALL_HIGH) return DUE_WEIGHT * (2 - r);   // the worse the memory, the higher the weight
+  var w = WEIGHT_FLOOR + Math.pow(1 - r, 2);
   return seenToday(e, now) ? w * SEEN_TODAY_FACTOR : w;
 }
 
@@ -765,6 +777,20 @@ function pickWeighted(pool, n){
 function cityMastery(e){
   if(!e) return 0;
   return clamp(Math.log(e.stability)/Math.log(MASTERY_TARGET_DAYS), 0, 1);
+}
+
+// Could a correct answer on this city raise its stability noticeably right now?
+// Never-seen cities always can. Recently answered cities (recall still near 100 %) and cities at MAX_STABILITY cannot.
+function canGainNow(c, now){
+  var e = entryOf(c);
+  if(!e) return true;
+  var next = Math.min(MAX_STABILITY, e.stability * (1 + (GAIN - 1)*(1 - recallProbability(e, now))));
+  return next/e.stability - 1 >= SATURATED_GAIN;
+}
+// True when no city in the pool can gain anything worthwhile right now: the only way forward is to wait
+function poolSaturated(pool){
+  var now = Date.now();
+  return pool.length > 0 && !pool.some(function(c){ return canGainNow(c, now); });
 }
 
 // What the menu and results screen show: {pct, gold}. Gold = fully mastered (100 %, star); otherwise at most 99 %
@@ -915,7 +941,7 @@ function finish(){
   $('rMastRange').textContent = (masteryBefore.gold ? '★ ' : '') + fmt1(m0) + ' → ' + (after.gold ? '★ ' : '') + fmt1(m1) + ' %';
   var gn = $('rGold'); gn.style.display = (after.gold && !masteryBefore.gold) ? 'block' : 'none';
   gn.textContent = '★ Full behärskning: ' + currentMode.label + '!';
-  // Tip when mastery barely moved (stability grows slowly within one day); created here so no HTML change is needed
+  // Tip only when every city in the pool is saturated (nothing left to gain today); created here so no HTML change is needed
   var tip = $('rTip');
   if(!tip){
     tip = document.createElement('div'); tip.id = 'rTip';
@@ -923,7 +949,7 @@ function finish(){
     gn.parentNode.insertBefore(tip, gn.nextSibling);
   }
   tip.textContent = 'Spela på nytt om någon dag för att fortsätta öka behärskningen!';
-  tip.style.display = (dm < TIP_BELOW && !after.gold) ? 'block' : 'none';
+  tip.style.display = (poolSaturated(currentMode.pool) && !after.gold) ? 'block' : 'none';
   $('rRows').innerHTML = results.map(function(r){
     return '<tr><td class="' + (r.ok ? 'ok' : 'no') + '">' + esc(r.name) + '</td><td class="n">' + fmt(r.km) +
            ' km</td><td class="n">' + Math.round(r.acc) + '%</td></tr>';
