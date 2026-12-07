@@ -924,6 +924,67 @@ function check(){
   $('btn').textContent = idx === order.length-1 ? 'Visa resultat' : 'Nästa plats';
 }
 
+/* --- Info icon on the results screen: why mastery is rising slowly right now, and what to do about it --- */
+var infoBtn = null, infoBox = null;
+
+// All cities of a mode at a given difficulty level (same rules as buildModes)
+function poolFor(mode, lvl){
+  return CITIES.filter(function(c){
+    return (mode.quick || c[CONTINENT_FIELD] === mode.id) && difficultyOf(c) <= LEVELS[lvl].max + 1e-9;
+  });
+}
+
+// Only suggests what would actually help: other categories / harder levels that still have cities to gain on
+function buildInfoHtml(){
+  var items = [], i, p;
+  var otherCategory = MODES.some(function(m){ return m !== currentMode && m.pool.length && !poolSaturated(m.pool); });
+  if(otherCategory) items.push('<b>Byt kategori.</b> Det finns städer i andra kategorier som du inte övat på nyligen.');
+  for(i = level + 1; i < LEVELS.length; i++){
+    p = poolFor(currentMode, i);
+    if(p.length && !poolSaturated(p)){
+      items.push('<b>Öka svårighetsgraden.</b> Nivån ”' + esc(LEVELS[i].name) + '” tar med fler städer du inte övat på nyligen.');
+      break;
+    }
+  }
+  items.push('<b>Kom tillbaka imorgon.</b> Ökningen blir störst när du hunnit glömma lite. Några dagars mellanrum fungerar ännu bättre.');
+  return '<p><b>Varför går behärskningen långsamt just nu?</b></p>' +
+    '<p>Du har nyss övat på städerna i den här kategorin. Behärskningen mäter hur stabilt städerna sitter i långtidsminnet, ' +
+    'och den ökar knappt av att repetera dem direkt. Den ökar mest när du repeterar efter en paus.</p>' +
+    '<p>Det kan du göra:</p><ul>' + items.map(function(t){ return '<li>' + t + '</li>'; }).join('') + '</ul>';
+}
+
+// host = the element showing the gain (the icon is placed inside it, right after the number)
+function setupInfo(host, show){
+  if(!infoBtn){
+    infoBtn = document.createElement('button');
+    infoBtn.type = 'button'; infoBtn.className = 'icon info';
+    infoBtn.setAttribute('aria-expanded', 'false'); infoBtn.setAttribute('aria-controls', 'rInfoBox');
+    infoBtn.title = 'Varför går behärskningen långsamt just nu?';
+    infoBtn.setAttribute('aria-label', infoBtn.title);
+    infoBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-5M12 8h.01"/></svg>';
+    infoBtn.addEventListener('click', function(){
+      infoBox.hidden = !infoBox.hidden;
+      infoBtn.setAttribute('aria-expanded', String(!infoBox.hidden));
+      this.blur();   // so Space/Enter keeps meaning "play again", not "toggle the info"
+    });
+  }
+  if(!infoBox){
+    infoBox = $('rInfoBox');
+    if(!infoBox){   // fallback if index.html has no #rInfoBox
+      infoBox = document.createElement('div'); infoBox.id = 'rInfoBox'; infoBox.className = 'info-box';
+      var st = host.closest('.stats'); st.parentNode.insertBefore(infoBox, st.nextSibling);
+    }
+  }
+  infoBox.hidden = true;
+  infoBtn.setAttribute('aria-expanded', 'false');
+  if(show){
+    infoBox.innerHTML = buildInfoHtml();
+    host.appendChild(infoBtn);   // host.textContent was just set, so the icon ends up after the number
+  } else if(infoBtn.parentNode){
+    infoBtn.parentNode.removeChild(infoBtn);
+  }
+}
+
 function finish(){
   clearInterval(timerId); tick();
   var right = results.filter(function(r){ return r.ok; }).length,
@@ -945,15 +1006,8 @@ function finish(){
   $('rMastRange').textContent = (masteryBefore.gold ? '★ ' : '') + fmt1(m0) + ' → ' + (after.gold ? '★ ' : '') + fmt1(m1) + ' %';
   var gn = $('rGold'); gn.style.display = (after.gold && !masteryBefore.gold) ? 'block' : 'none';
   gn.textContent = '★ Full behärskning: ' + currentMode.label + '!';
-  // Tip only when every city in the pool is saturated (nothing left to gain today); created here so no HTML change is needed
-  var tip = $('rTip');
-  if(!tip){
-    tip = document.createElement('div'); tip.id = 'rTip';
-    tip.style.cssText = 'margin-top:10px;text-align:center;font-size:.9em;opacity:.85';
-    gn.parentNode.insertBefore(tip, gn.nextSibling);
-  }
-  tip.textContent = 'Spela på nytt om någon dag för att fortsätta öka behärskningen!';
-  tip.style.display = (poolSaturated(currentMode.pool) && !after.gold) ? 'block' : 'none';
+  // Info icon after the gain, only when every city in the pool is saturated (nothing left to gain right now)
+  setupInfo(el, poolSaturated(currentMode.pool) && !after.gold);
   $('rRows').innerHTML = results.map(function(r){
     return '<tr><td class="' + (r.ok ? 'ok' : 'no') + '">' + esc(r.name) + '</td><td class="n">' + fmt(r.km) +
            ' km</td><td class="n">' + Math.round(r.acc) + '%</td></tr>';
