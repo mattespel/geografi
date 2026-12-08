@@ -63,14 +63,14 @@ var MS_PER_DAY = 86400000;
 var MIN_STABILITY = 1;       // days, floor after a wrong answer
 var MAX_STABILITY = 365;     // days, cap
 var LAPSE_FACTOR = 0.4;      // a wrong answer multiplies stability by this
-var GAIN = 5.0;              // largest stability increase for a correct answer (placing a pin = production)
-var ALMOST_GAIN = 1.2;       // increase for a near miss
+var GAIN = 4.0;              // largest stability increase for a correct answer (placing a pin = production)
+var ALMOST_GAIN = 2.0;       // increase for a near miss
 var FIRST_STABILITY = 5;     // first meeting with a city: correct
 var FIRST_ALMOST = 1.2;      // first meeting with a city: near miss
 var ALMOST_KM = 500;         // closer than this (but not within CORRECT_KM) counts as a near miss
 // Selection weights: a weighted draw where cities that are due for repetition weigh by far the most,
 // new cities a little, and cities that are known well very little (especially if already answered today)
-var RECALL_HIGH = 0.85;      // above this chance of remembering, a city counts as "known right now"
+var RECALL_HIGH = 0.75;      // above this chance of remembering, a city counts as "known right now"
 var RECALL_AFTER_LAPSE = 0.5; // a city last answered wrongly is held at or below this until answered correctly again
 var DUE_WEIGHT = 10;         // due for repetition (recall below RECALL_HIGH), times 1-2 depending on how forgotten it is
 var NEW_WEIGHT = 1;          // cities never seen
