@@ -968,7 +968,7 @@ function buildInfoHtml(){
   items.push('<b>Kom tillbaka imorgon.</b> Ökningen blir störst när du hunnit glömma lite. Några dagars mellanrum fungerar ännu bättre.');
   return '<p><b>Varför går behärskningen långsamt just nu?</b></p>' +
     '<p>Du har nyss övat på städerna i den här kategorin. Behärskningen mäter hur stabilt städerna sitter i långtidsminnet, ' +
-    'och den ökar bara lite av att repetera dem direkt (ändå minst ' + Math.round(MIN_GAIN*100) + ' % per rätt svar). ' +
+    'och den ökar bara lite av att repetera dem om och om igen. ' +
     'Om du tar en paus blir ökningen i behärskning mycket större.</p>' +
     '<p>Det kan du göra:</p><ul>' + items.map(function(t){ return '<li>' + t + '</li>'; }).join('') + '</ul>';
 }
