@@ -63,28 +63,31 @@ var MS_PER_DAY = 86400000;
 var MIN_STABILITY = 1;       // days, floor after a wrong answer
 var MAX_STABILITY = 365;     // days, cap
 var LAPSE_FACTOR = 0.4;      // a wrong answer multiplies stability by this
-var GAIN = 4.0;              // largest stability increase for a correct answer (placing a pin = production)
-var ALMOST_GAIN = 2.0;       // increase for a near miss
-var FIRST_STABILITY = 5;     // first meeting with a city: correct
+var GAIN = 2.5;              // largest stability increase for a correct answer (placing a pin = production)
+var ALMOST_GAIN = 1.2;       // increase for a near miss
+var MIN_GAIN = 0.10;         // a correct answer always raises stability by at least this fraction (10 %), even if the city was
+                             // answered a moment ago (recall 100 %), so that cramming is not completely pointless
+var LOG_SPACING = true;      // print one line per answer in the console showing how the spacing model reacted
+var FIRST_STABILITY = 3;     // first meeting with a city: correct
 var FIRST_ALMOST = 1.2;      // first meeting with a city: near miss
 var ALMOST_KM = 500;         // closer than this (but not within CORRECT_KM) counts as a near miss
 // Selection weights: a weighted draw where cities that are due for repetition weigh by far the most,
 // new cities a little, and cities that are known well very little (especially if already answered today)
-var RECALL_HIGH = 0.75;      // above this chance of remembering, a city counts as "known right now"
+var RECALL_HIGH = 0.85;      // above this chance of remembering, a city counts as "known right now"
 var RECALL_AFTER_LAPSE = 0.5; // a city last answered wrongly is held at or below this until answered correctly again
 var DUE_WEIGHT = 10;         // due for repetition (recall below RECALL_HIGH), times 1-2 depending on how forgotten it is
 var NEW_WEIGHT = 1;          // cities never seen
 var WEIGHT_FLOOR = 0.02;     // cities that are known: floor + (1 - recall)^2
 var SEEN_TODAY_FACTOR = 0.1; // known cities answered today are rarely drawn again
 // Mastery: a city counts as fully mastered at this many days of stability (logarithmic scale)
-var MASTERY_TARGET_DAYS = 60;
+var MASTERY_TARGET_DAYS = 30;
 // Gold star: a category counts as fully mastered (shown as 100 % with a star) when the average mastery is at least
 // MASTER_AVG and no single city is below MASTER_MIN. Below that, the displayed percentage never goes above 99.
 // (0.60 is a stability of about 8 days)
 var MASTER_AVG = 0.95;
 var MASTER_MIN = 0.60;
-// Results screen tip ("play again in a day or so"): shown only when every city in the played pool is saturated,
-// i.e. a correct answer right now would raise its stability by less than this fraction (0.10 = 10 %).
+// Results screen info icon: shown only when every city in the pool was saturated when the round started, i.e. the
+// spacing-based gain of a correct answer right now (before the MIN_GAIN floor) is below this fraction (0.10 = 10 %).
 var SATURATED_GAIN = 0.10;
 // One-time migration from the old strength model (v1): strength s (0..1) becomes stability MASTERY_TARGET_DAYS^s,
 // which keeps the displayed mastery percentages the same. The old data is left untouched in localStorage.
@@ -736,9 +739,11 @@ function updateEntry(e, points, now){
     e.lapses++; e.failed = true;
   } else {
     // The gain scales with how much had actually been forgotten, so repeating a city
-    // right after a correct answer gives almost nothing.
-    var r = recallProbability(e, now), g = points === 1 ? GAIN : ALMOST_GAIN;
-    e.stability = Math.min(MAX_STABILITY, e.stability * (1 + (g - 1)*(1 - r)));
+    // right after a correct answer gives little (but never less than MIN_GAIN).
+    var r = recallProbability(e, now), g = points === 1 ? GAIN : ALMOST_GAIN,
+        factor = 1 + (g - 1)*(1 - r);
+    if(points === 1) factor = Math.max(factor, 1 + MIN_GAIN);   // floor: a correct answer is never worth less than MIN_GAIN
+    e.stability = Math.min(MAX_STABILITY, e.stability * factor);
     e.reps++; delete e.failed;
   }
   e.lastSeen = now;
@@ -746,9 +751,21 @@ function updateEntry(e, points, now){
 }
 
 function learn(c, km){
-  var k = cityKey(c);
-  progress[k] = updateEntry(progress[k], pointsFor(km), Date.now());
+  var k = cityKey(c), now = Date.now(), points = pointsFor(km), before = progress[k],
+      oldStab = before ? before.stability : null,
+      r = before ? recallProbability(before, now) : null;   // chance of remembering at the moment of the answer
+  progress[k] = updateEntry(before, points, now);            // note: updates the old entry in place
   saveProgress();
+  if(LOG_SPACING){
+    var nf = function(x){ return x.toLocaleString('sv', { maximumFractionDigits:2 }); }, st = progress[k].stability;
+    console.log([
+      c.stad, c.land,
+      points === 1 ? 'Rätt' : points === 0.5 ? 'Nästan rätt' : 'Fel',
+      'sannolikhet att minnas ' + (r === null ? '– (ny stad)' : Math.round(r*100) + ' %'),
+      'stabilitet ' + (oldStab === null ? '–' : nf(oldStab)) + ' → ' + nf(st) + ' dagar' +
+        (oldStab === null ? ' (ny)' : ' (×' + nf(st/oldStab) + ')')
+    ].join(' · '));
+  }
 }
 
 function seenToday(e, now){ return new Date(e.lastSeen).toDateString() === new Date(now).toDateString(); }
@@ -779,7 +796,8 @@ function cityMastery(e){
   return clamp(Math.log(e.stability)/Math.log(MASTERY_TARGET_DAYS), 0, 1);
 }
 
-// Could a correct answer on this city raise its stability noticeably right now?
+// Could a correct answer on this city raise its stability noticeably right now? This looks at the spacing-based gain only
+// (the MIN_GAIN floor is ignored, otherwise nothing would ever count as saturated).
 // Never-seen cities always can. Recently answered cities (recall still near 100 %) and cities at MAX_STABILITY cannot.
 function canGainNow(c, now){
   var e = entryOf(c);
@@ -950,7 +968,8 @@ function buildInfoHtml(){
   items.push('<b>Kom tillbaka imorgon.</b> Ökningen blir störst när du hunnit glömma lite. Några dagars mellanrum fungerar ännu bättre.');
   return '<p><b>Varför går behärskningen långsamt just nu?</b></p>' +
     '<p>Du har nyss övat på städerna i den här kategorin. Behärskningen mäter hur stabilt städerna sitter i långtidsminnet, ' +
-    'och den ökar knappt av att repetera dem direkt. Den ökar mest när du repeterar efter en paus.</p>' +
+    'och den ökar bara lite av att repetera dem direkt (ändå minst ' + Math.round(MIN_GAIN*100) + ' % per rätt svar). ' +
+    'Om du tar en paus blir ökningen i behärskning mycket större.</p>' +
     '<p>Det kan du göra:</p><ul>' + items.map(function(t){ return '<li>' + t + '</li>'; }).join('') + '</ul>';
 }
 
