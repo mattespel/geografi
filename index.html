@@ -67,12 +67,15 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .info-box li{margin:4px 0}
 
 /* menu */
-#menu .card{max-width:760px}
-#modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
+/* The card itself is the grid. #modes uses display:contents, so the "Hela världen" button and the continent buttons
+   become grid items next to the difficulty box: slider and "Hela världen" sit side by side (stacked on narrow screens). */
+#menu .card{max-width:760px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
+#menu .card>h2,#menu .card>.lead{grid-column:1/-1}
+#modes{display:contents}
 button.opt{display:block;width:100%;text-align:left;
   background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:10px 14px;font-weight:500}
 button.opt:hover{border-color:var(--gold)}
-button.opt.quick{background:var(--gold);color:#1a1400;border-color:var(--gold);grid-column:1/-1}
+button.opt.quick{background:var(--gold);color:#1a1400;border-color:var(--gold);display:flex;flex-direction:column;justify-content:center}
 button.opt .name{font-size:1rem;font-weight:700}
 button.opt .desc{display:block;font-size:.8rem;opacity:.75;font-weight:400;margin-top:1px}
 button.opt .num{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:.85rem;opacity:.7}
@@ -83,7 +86,7 @@ button.opt .num{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:.
 .mast span{min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums;opacity:.85}
 button.opt.quick .mast .bar{background:rgba(0,0,0,.2)}
 button.opt.quick .mast .bar i{background:#1a1400}
-.level{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin-bottom:18px}
+.level{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
 .level-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .level-head b{font-size:1.1rem}
 .level-desc{color:var(--dim);font-size:.85rem;margin:2px 0 10px}
@@ -115,7 +118,7 @@ button.opt.quick .mast.gold span{color:#1a1400}
 </div>
 
 <div id="menu"><div class="card">
-  <h2>Geografi</h2>
+  <h2>Huvudstadsquiz</h2>
   <p class="lead">Välj svårighet och vad du vill öva på. En omgång är 10 städer. Staplarna visar hur väl du behärskar städerna.</p>
   <div class="level">
     <div class="level-head"><span>Svårighet</span><b id="levelName"></b></div>
