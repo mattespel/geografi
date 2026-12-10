@@ -125,6 +125,7 @@ var CONTINENT_ORDER = ['Europa', 'Afrika', 'Asien', 'Nordamerika', 'Sydamerika',
 var TYPE_FIELD = 'typ';
 var CAPITAL_VALUE = 'huvudstad';
 var OTHERS_KEY = 'jordglobsquiz.andrastader.v1';
+var SHOW_OTHERS_SWITCH = false;   // false = the "Andra städer" switch is hidden and only capitals are played. Set to true when other cities are added.
 var THEME_KEY = 'jordglobsquiz.tema.v1';   // start page theme: 'dark' | 'light' (not set = follow the system)
 
 /* ---------- 2. QUESTIONS: edit platser.js, not this file ---------- */
@@ -697,11 +698,12 @@ function inLevel(c){ return difficultyOf(c) <= LEVELS[level].max + 1e-9; }
 
 /* --- Capitals / other cities, saved in localStorage --- */
 function isCapital(c){ var t = c[TYPE_FIELD]; return !t || t === CAPITAL_VALUE; }
-var othersOn = (function(){ try{ return localStorage.getItem(OTHERS_KEY) === '1'; }catch(e){ return false; } })();
+var othersOn = SHOW_OTHERS_SWITCH && (function(){ try{ return localStorage.getItem(OTHERS_KEY) === '1'; }catch(e){ return false; } })();
 function othersActive(){ return othersOn && CITIES.some(function(c){ return !isCapital(c); }); }   // on AND there is something to play
 function inPlay(c){ return inLevel(c) && (othersOn || isCapital(c)); }
 function renderOthers(){
   var others = CITIES.filter(function(c){ return !isCapital(c); }), atLevel = others.filter(inLevel).length, t = $('othersToggle');
+  $('othersSwitch').hidden = !SHOW_OTHERS_SWITCH;
   t.disabled = !others.length;
   t.checked = othersActive();
   $('othersSwitch').classList.toggle('off', !others.length);
