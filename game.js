@@ -666,8 +666,13 @@ var level = (function(){
 function difficultyOf(c){ var d = parseFloat(c[DIFFICULTY_FIELD]); return isNaN(d) ? DEFAULT_DIFFICULTY : d; }
 function inLevel(c){ return difficultyOf(c) <= LEVELS[level].max + 1e-9; }
 function renderLevel(){
-  $('level').value = level;
-  $('levelName').textContent = LEVELS[level].name;
+  var seg = $('levelSeg');
+  if(!seg.children.length){   // built once, so the clicked button keeps focus when the menu is redrawn
+    seg.innerHTML = LEVELS.map(function(l, i){
+      return '<button type="button" data-l="' + i + '">' + esc(l.name) + '</button>';
+    }).join('');
+  }
+  Array.prototype.forEach.call(seg.children, function(b, i){ b.setAttribute('aria-pressed', String(i === level)); });
   $('levelDesc').textContent = LEVELS[level].desc;
 }
 
@@ -873,33 +878,52 @@ function showMenu(){
   $('count').textContent = ''; $('timer').textContent = '';
   renderMenu();   // refresh mastery after every game
   $('menu').classList.add('on'); document.body.classList.add('ov');
-  var first = $('modes').querySelector('button'); if(first) first.focus();
+  var first = $('menu').querySelector('button.m-card:not(:disabled)'); if(first) first.focus();
+}
+
+// One card (a button). "Hela världen" gets a progress bar, continents get one dot per city (filled by that city's mastery).
+function cardHtml(m, i){
+  var n = m.pool.length, mi = masteryInfo(m.pool),
+      started = m.pool.some(function(c){ return entryOf(c); }),
+      name = m.quick ? m.label : m.id,   // continents: the heading above the list already says "Huvudstäder per världsdel"
+      count = n + (n === 1 ? ' stad' : ' städer'),
+      status = !n ? (m.desc || '') : !started ? 'Inte påbörjad' : (mi.gold ? '★ ' : '') + 'Behärskning ' + mi.pct + ' %',
+      visual = '';
+  if(n && m.quick){
+    visual = '<span class="m-bar" style="--p:' + (started ? mi.pct : 0) + '%"></span>';
+  } else if(n){
+    visual = '<span class="m-dots">' + m.pool
+      .map(function(c){ return Math.round(cityMastery(entryOf(c))*100); })
+      .sort(function(a, b){ return b - a; })   // fullest dots first, so the row reads like a progress bar
+      .map(function(p){ return '<i style="--p:' + p + '%"></i>'; }).join('') + '</span>';
+  }
+  return '<button type="button" class="m-card' + (m.quick ? ' m-world' : '') + (mi.gold ? ' gold' : '') + '" data-i="' + i + '"' + (n ? '' : ' disabled') + '>' +
+           '<span class="m-head"><span class="m-name">' + esc(name) + '</span><span class="m-count">' + count + '</span></span>' +
+           '<span class="m-play" aria-hidden="true">▶</span>' +
+           '<span class="m-status">' + esc(status) + '</span>' + visual +
+         '</button>';
 }
 
 function renderMenu(){
   renderLevel();
   MODES = buildModes();
-  var html = '';
+  var world = '', list = '';
   MODES.forEach(function(m, i){
-    var n = m.pool.length, mi = masteryInfo(m.pool), pct = mi.pct;
-    html += '<button class="opt' + (m.quick ? ' quick' : '') + '" data-i="' + i + '"' + (n ? '' : ' disabled') + '>' +
-              '<div class="row"><span><span class="name">' + esc(m.label) + '</span>' + (m.desc ? '<span class="desc">' + esc(m.desc) + '</span>' : '') + '</span>' +
-              '<span class="num">' + n + (n === 1 ? ' stad' : ' städer') + '</span></div>' +
-              (n ? '<div class="mast' + (mi.gold ? ' gold' : '') + '" title="' + (mi.gold ? 'Full behärskning' : 'Behärskning ' + pct + ' %') + '"><div class="bar"><i style="width:' + pct + '%"></i></div><span>' + (mi.gold ? '★ ' : '') + pct + ' %</span></div>' : '') +
-            '</button>';
-    if(m.quick) html += '<div class="divider"></div>';
+    if(m.quick) world += cardHtml(m, i); else list += cardHtml(m, i);
   });
-  $('modes').innerHTML = html;
+  $('worldCard').innerHTML = world;
+  $('modes').innerHTML = list;
 }
 
-$('level').addEventListener('input', function(){
-  level = +this.value;
-  try{ localStorage.setItem(LEVEL_KEY, String(level)); }catch(e){}
-  renderMenu();   // only #modes is redrawn, so the slider keeps focus while dragging
+$('levelSeg').addEventListener('click', function(e){
+  var b = e.target.closest('button[data-l]'); if(!b) return;
+  level = +b.getAttribute('data-l');
+  try{ localStorage.setItem(LEVEL_KEY, String(level)); }catch(err){}
+  renderMenu();   // the level buttons are only updated, not rebuilt, so the focus stays on the one you clicked
 });
 
-$('modes').addEventListener('click', function(e){
-  var b = e.target.closest('button.opt'); if(!b) return;
+$('menu').addEventListener('click', function(e){
+  var b = e.target.closest('button.m-card'); if(!b || b.disabled) return;
   startGame(MODES[+b.getAttribute('data-i')]);
 });
 
@@ -968,7 +992,7 @@ function buildInfoHtml(){
   items.push('<b>Kom tillbaka imorgon.</b> Ökningen blir störst när du hunnit glömma lite. Några dagars mellanrum fungerar ännu bättre.');
   return '<p><b>Varför går behärskningen långsamt just nu?</b></p>' +
     '<p>Du har nyss övat på städerna i den här kategorin. Behärskningen mäter hur stabilt städerna sitter i långtidsminnet, ' +
-    'och den ökar bara lite av att repetera dem om och om igen. ' +
+    'och den ökar bara lite av att repetera dem direkt (ändå minst ' + Math.round(MIN_GAIN*100) + ' % per rätt svar). ' +
     'Om du tar en paus blir ökningen i behärskning mycket större.</p>' +
     '<p>Det kan du göra:</p><ul>' + items.map(function(t){ return '<li>' + t + '</li>'; }).join('') + '</ul>';
 }
