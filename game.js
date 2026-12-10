@@ -81,6 +81,10 @@ var WEIGHT_FLOOR = 0.02;     // cities that are known: floor + (1 - recall)^2
 var SEEN_TODAY_FACTOR = 0.1; // known cities answered today are rarely drawn again
 // Mastery: a city counts as fully mastered at this many days of stability (logarithmic scale)
 var MASTERY_TARGET_DAYS = 30;
+// Displayed mastery of a city = (stability mastery) x min(1, MASTERY_RECALL_BASE + chance of remembering right now).
+// While the chance of remembering is above 1 - MASTERY_RECALL_BASE (50 %) nothing changes; after that, mastery fades
+// with time, down to MASTERY_RECALL_BASE of its stability-based value if the city is never practised again.
+var MASTERY_RECALL_BASE = 0.5;
 // Gold star: a category counts as fully mastered (shown as 100 % with a star) when the average mastery is at least
 // MASTER_AVG and no single city is below MASTER_MIN. Below that, the displayed percentage never goes above 99.
 // (0.60 is a stability of about 8 days)
@@ -115,6 +119,13 @@ var DEFAULT_DIFFICULTY = 1;  // used for cities that have no svårighet value (1
 var LEVEL_KEY = 'jordglobsquiz.niva.v1';
 var CONTINENT_FIELD = 'världsdel';
 var CONTINENT_ORDER = ['Europa', 'Afrika', 'Asien', 'Nordamerika', 'Sydamerika', 'Oceanien']; // menu order
+// Other cities than capitals (for the future). A city in platser.js can have  typ: 'stad'  (or any value other than CAPITAL_VALUE);
+// cities WITHOUT a typ field count as capitals, so the current data needs no changes. They are only played when the
+// "Andra städer" switch on the start page is on.
+var TYPE_FIELD = 'typ';
+var CAPITAL_VALUE = 'huvudstad';
+var OTHERS_KEY = 'jordglobsquiz.andrastader.v1';
+var THEME_KEY = 'jordglobsquiz.tema.v1';   // start page theme: 'dark' | 'light' (not set = follow the system)
 
 /* ---------- 2. QUESTIONS: edit platser.js, not this file ---------- */
 var CITIES = window.PLATSER || [];
@@ -658,6 +669,24 @@ $('muteBtn').addEventListener('click', function(){
   this.blur();
 });
 
+/* --- Start page theme (dark / light), saved in localStorage. Default: follow the system setting. --- */
+var themeStored = (function(){ try{ var v = localStorage.getItem(THEME_KEY); return v === 'light' || v === 'dark' ? v : null; }catch(e){ return null; } })();
+var systemLight = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+function currentTheme(){ return themeStored || (systemLight && systemLight.matches ? 'light' : 'dark'); }
+function renderTheme(){
+  var t = currentTheme(), b = $('themeBtn'), label = t === 'dark' ? 'Byt till ljust läge' : 'Byt till mörkt läge';
+  $('menu').setAttribute('data-theme', t);
+  b.title = label; b.setAttribute('aria-label', label);
+}
+$('themeBtn').addEventListener('click', function(){
+  themeStored = currentTheme() === 'dark' ? 'light' : 'dark';
+  try{ localStorage.setItem(THEME_KEY, themeStored); }catch(e){}
+  renderTheme();
+  this.blur();
+});
+if(systemLight && systemLight.addEventListener) systemLight.addEventListener('change', function(){ if(!themeStored) renderTheme(); });
+renderTheme();
+
 /* --- Difficulty level, saved in localStorage --- */
 var level = (function(){
   try{ var v = parseInt(localStorage.getItem(LEVEL_KEY), 10); if(v >= 0 && v < LEVELS.length) return v; }catch(e){}
@@ -665,6 +694,23 @@ var level = (function(){
 })();
 function difficultyOf(c){ var d = parseFloat(c[DIFFICULTY_FIELD]); return isNaN(d) ? DEFAULT_DIFFICULTY : d; }
 function inLevel(c){ return difficultyOf(c) <= LEVELS[level].max + 1e-9; }
+
+/* --- Capitals / other cities, saved in localStorage --- */
+function isCapital(c){ var t = c[TYPE_FIELD]; return !t || t === CAPITAL_VALUE; }
+var othersOn = (function(){ try{ return localStorage.getItem(OTHERS_KEY) === '1'; }catch(e){ return false; } })();
+function othersActive(){ return othersOn && CITIES.some(function(c){ return !isCapital(c); }); }   // on AND there is something to play
+function inPlay(c){ return inLevel(c) && (othersOn || isCapital(c)); }
+function renderOthers(){
+  var others = CITIES.filter(function(c){ return !isCapital(c); }), atLevel = others.filter(inLevel).length, t = $('othersToggle');
+  t.disabled = !others.length;
+  t.checked = othersActive();
+  $('othersSwitch').classList.toggle('off', !others.length);
+  $('othersHint').textContent = !others.length ? 'Inga andra städer tillagda ännu'
+    : 'Städer som inte är huvudstäder (' + atLevel + (atLevel === 1 ? ' stad' : ' städer') + ' på den här nivån)';
+  $('menuLead').textContent = othersActive() ? 'Lär dig var världens städer ligger, tio städer per omgång.'
+                                            : 'Lär dig världens huvudstäder, tio städer per omgång.';
+  $('modesTitle').textContent = othersActive() ? 'Städer per världsdel' : 'Huvudstäder per världsdel';
+}
 function renderLevel(){
   var seg = $('levelSeg');
   if(!seg.children.length){   // built once, so the clicked button keeps focus when the menu is redrawn
@@ -795,10 +841,12 @@ function pickWeighted(pool, n){
   return shuffle(chosen);
 }
 
-// 0 (never seen, or 1 day of stability) to 1 (stability of MASTERY_TARGET_DAYS or more)
-function cityMastery(e){
+// 0 (never seen, or 1 day of stability) to 1 (stability of MASTERY_TARGET_DAYS or more), multiplied by
+// min(1, MASTERY_RECALL_BASE + chance of remembering right now): fades with time, but only after a while.
+function cityMastery(e, now){
   if(!e) return 0;
-  return clamp(Math.log(e.stability)/Math.log(MASTERY_TARGET_DAYS), 0, 1);
+  var base = clamp(Math.log(e.stability)/Math.log(MASTERY_TARGET_DAYS), 0, 1);
+  return base * Math.min(1, MASTERY_RECALL_BASE + recallNow(e, now || Date.now()));
 }
 
 // Could a correct answer on this city raise its stability noticeably right now? This looks at the spacing-based gain only
@@ -819,7 +867,7 @@ function poolSaturated(pool){
 // What the menu and results screen show: {pct, gold}. Gold = fully mastered (100 %, star); otherwise at most 99 %
 function masteryInfo(pool){
   if(!pool.length) return { pct:0, exact:0, gold:false };
-  var m = pool.map(function(c){ return cityMastery(entryOf(c)); }),
+  var now = Date.now(), m = pool.map(function(c){ return cityMastery(entryOf(c), now); }),
       avg = m.reduce(function(s, x){ return s + x; }, 0) / m.length,
       gold = avg >= MASTER_AVG && m.every(function(x){ return x >= MASTER_MIN; });
   // pct: whole percent for the menu. exact: unrounded percent for the results screen (never shows 100,0 without the star)
@@ -841,10 +889,10 @@ function viewFor(list){
 }
 
 function buildModes(){
-  var all = CITIES.filter(inLevel), nAll = all.length;
+  var all = CITIES.filter(inPlay), nAll = all.length;
   var modes = [{
     id: 'quick', quick: true, label: 'Hela världen',
-    desc: nAll ? '' : 'Inga städer på den här nivån',   // the count is shown on the right, so no description is needed
+    desc: nAll ? '' : 'Inga städer med de här inställningarna',   // the count is shown on the right, so no description is needed
     pool: all, rounds: QUICK_ROUNDS
   }];
   // Group ALL cities by continent first, so every continent stays in the menu even if the level leaves it empty
@@ -858,11 +906,11 @@ function buildModes(){
     if(i < 0) i = 99; if(j < 0) j = 99;
     return (i - j) || a.localeCompare(b, 'sv');
   }).forEach(function(k){
-    var pool = by[k].filter(inLevel), n = pool.length,
+    var pool = by[k].filter(inPlay), n = pool.length,
         r = CATEGORY_ROUNDS ? Math.min(CATEGORY_ROUNDS, n) : n;
     modes.push({
-      id: k, label: genitive(k) + ' huvudstäder',
-      desc: n ? '' : 'Inga städer på den här nivån',
+      id: k, label: genitive(k) + (othersActive() ? ' städer' : ' huvudstäder'),
+      desc: n ? '' : 'Inga städer med de här inställningarna',
       pool: pool, rounds: r,
       view: viewFor(by[k])   // uses all cities of the continent, so it stays the same on every level
     });
@@ -906,6 +954,7 @@ function cardHtml(m, i){
 
 function renderMenu(){
   renderLevel();
+  renderOthers();
   MODES = buildModes();
   var world = '', list = '';
   MODES.forEach(function(m, i){
@@ -920,6 +969,12 @@ $('levelSeg').addEventListener('click', function(e){
   level = +b.getAttribute('data-l');
   try{ localStorage.setItem(LEVEL_KEY, String(level)); }catch(err){}
   renderMenu();   // the level buttons are only updated, not rebuilt, so the focus stays on the one you clicked
+});
+
+$('othersToggle').addEventListener('change', function(){
+  othersOn = this.checked;
+  try{ localStorage.setItem(OTHERS_KEY, othersOn ? '1' : '0'); }catch(err){}
+  renderMenu();
 });
 
 $('menu').addEventListener('click', function(e){
@@ -973,7 +1028,7 @@ var infoBtn = null, infoBox = null;
 // All cities of a mode at a given difficulty level (same rules as buildModes)
 function poolFor(mode, lvl){
   return CITIES.filter(function(c){
-    return (mode.quick || c[CONTINENT_FIELD] === mode.id) && difficultyOf(c) <= LEVELS[lvl].max + 1e-9;
+    return (mode.quick || c[CONTINENT_FIELD] === mode.id) && difficultyOf(c) <= LEVELS[lvl].max + 1e-9 && (othersOn || isCapital(c));
   });
 }
 
