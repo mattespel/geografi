@@ -37,6 +37,38 @@ button.icon .slash{display:none}
 button.icon[aria-pressed="false"] .slash{display:block}
 button.icon[aria-pressed="false"] .wave{display:none}
 @media (pointer:coarse){button.icon{width:40px;height:40px}}
+
+/* ---------- Country game: the answer alternatives ---------- */
+.choices{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;width:100%;max-width:640px;margin-bottom:6px}
+.choices[hidden]{display:none}
+.choices button{flex:1 1 160px;min-width:0;padding:12px 16px;background:rgba(14,26,36,.82);color:var(--ink);border:1px solid var(--line)}
+.choices button:hover:not(:disabled){border-color:var(--gold)}
+.choices button:disabled{background:rgba(14,26,36,.82);color:var(--dim);opacity:.6}
+.choices button.right{background:var(--truth);border-color:var(--truth);color:#fff;opacity:1}
+.choices button.wrong{background:var(--guess);border-color:var(--guess);color:#fff;opacity:1}
+.choices .k{margin-right:8px;color:var(--dim);font-weight:400}
+.choices button.right .k,.choices button.wrong .k{color:rgba(255,255,255,.8)}
+
+/* Country game: name tag that rises from the country after an answer */
+#tags{position:fixed;inset:0;pointer-events:none;z-index:3;overflow:hidden}
+.tag{position:absolute;white-space:nowrap;font:700 clamp(1.2rem,3vw,1.6rem)/1.1 Georgia,"Times New Roman",serif;
+  text-shadow:0 1px 3px #000,0 0 10px rgba(0,0,0,.9);animation:tagfly 1.8s ease-out forwards}
+.tag-ok{color:#5ee39a}.tag-no{color:#ff6b5a}
+@keyframes tagfly{
+  0%{opacity:0;transform:translate(-50%,-100%)}
+  12%{opacity:1}
+  75%{opacity:1}
+  100%{opacity:0;transform:translate(-50%,calc(-100% - 60px))}}
+body.country #msg{display:none}
+@media (min-width:700px) and (pointer:fine){body.country .bottom{bottom:9vh}}   /* answers closer to the middle on desktop */
+
+/* Arrow back to the country when it has been turned out of view (JS sets position and rotation) */
+#arrow{position:fixed;z-index:3;min-width:0;width:44px;height:44px;padding:0;border-radius:50%;display:grid;place-items:center;
+  background:rgba(14,26,36,.75);border:1px solid var(--line);color:var(--ink);opacity:.85;transition:opacity .15s}
+#arrow:hover{opacity:1}
+#arrow[hidden]{display:none}
+#arrow svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+
 #end,#menu{position:fixed;inset:0;z-index:5;display:none;overflow:auto}
 #end{background:rgba(10,20,30,.94);padding:24px 18px}
 #end.on,#menu.on{display:block}
@@ -47,6 +79,7 @@ body.ov .top,body.ov .bottom{visibility:hidden}   /* no ghost text behind the me
 .card h2{font-family:Georgia,serif;font-size:2rem;margin:.2em 0 .6em}
 .stats{display:flex;gap:28px;flex-wrap:wrap;margin-bottom:20px}
 .stats div{font-size:.9rem;color:var(--dim)}
+.stats div[hidden]{display:none}
 .stats strong{display:block;font-size:2rem;color:var(--ink);font-family:Georgia,serif}
 table{width:100%;border-collapse:collapse;margin-bottom:22px;font-size:.95rem}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
@@ -102,8 +135,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .m-iconbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #menu[data-theme="dark"] .m-moon,#menu[data-theme="light"] .m-sun{display:none}
 
-/* difficulty: segmented control */
+/* game type and difficulty: segmented controls */
 .m-level{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+.m-level + .m-level{margin-top:12px}
 .m-seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px}
 #menu .m-seg button{font:500 15px var(--sans);color:var(--muted);background:none;border:0;border-radius:999px;padding:8px 20px;min-width:0;cursor:pointer}
 #menu .m-seg button[aria-pressed="true"]{background:var(--text);color:var(--bg)}
@@ -135,7 +169,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .m-status{color:var(--muted);font-size:14px}
 #menu .m-card.gold .m-status{color:var(--star);font-weight:700}
 .m-dots{display:flex;flex-wrap:wrap;gap:5px;grid-column:1/-1}
-.m-dots i{width:12px;height:12px;border-radius:50%;background:linear-gradient(to top,var(--dot-on) var(--p),var(--dot) var(--p))}
+.m-dots i{width:12px;height:12px;border-radius:50%;background:linear-gradient(to top,var(--dot-on) var(--p),var(--dot) var(--p));transition:transform .1s}
+@media (hover:hover){.m-dots i:hover{transform:scale(1.4)}}
+/* tooltip for a dot: name and mastery */
+#dotTip{position:fixed;z-index:6;transform:translate(-50%,-100%);pointer-events:none;white-space:nowrap;
+  background:var(--text);color:var(--bg);font:500 13px/1.3 var(--sans);padding:5px 9px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+#dotTip[hidden]{display:none}
 
 /* "Hela världen": a deep ocean gradient with white text (replaces the yellow) */
 #menu .m-world{margin-top:28px;background:linear-gradient(135deg,var(--world-a),var(--world-b));color:#fff;border:0;border-radius:20px;padding:26px 28px}
@@ -148,6 +187,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .m-bar{display:block;grid-column:1/-1;height:8px;border-radius:4px;background:linear-gradient(90deg,#fff var(--p),rgba(255,255,255,.25) var(--p))}
 
 #modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+/* wide screens: three columns in world-map order (the order comes from CONTINENT_MAP_ORDER in game.js) */
+@media (min-width:900px){
+  #modes{grid-template-columns:repeat(3,1fr)}
+  #modes .m-card{order:var(--map-order,99)}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -163,8 +207,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 </div>
 <div class="bottom">
   <div id="msg">Dra för att snurra, nyp eller scrolla för att zooma, tryck för att sätta din nål.</div>
+  <div id="choices" class="choices" hidden></div>
   <button id="btn" disabled title="Mellanslag eller Enter">Kontrollera svar</button>
 </div>
+
+<div id="tags"></div>
+<button id="arrow" type="button" hidden aria-label="Tillbaka till landet" title="Tillbaka till landet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
 
 <div id="menu"><main class="m-main">
   <div class="m-top">
@@ -176,6 +224,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <svg class="m-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
       <svg class="m-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
     </button>
+  </div>
+
+  <div class="m-level">
+    <div class="m-seg" id="typeSeg" role="group" aria-label="Spelläge"></div>
+    <small id="typeDesc"></small>
   </div>
 
   <div class="m-level">
@@ -191,6 +244,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 
   <div id="worldCard"></div>
 
+  <div id="dotTip" role="tooltip" hidden></div>
+
   <h2 id="modesTitle">Huvudstäder per världsdel</h2>
   <div id="modes"></div>
 </main></div>
@@ -198,15 +253,15 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <div id="end"><div class="card">
   <h2 id="rTitle">Resultat</h2>
   <div class="stats">
-    <div><strong id="rScore"></strong>inom 100 km</div>
-    <div><strong id="rAcc"></strong>träffsäkerhet</div>
+    <div><strong id="rScore"></strong><span id="rScoreLabel">inom 100 km</span></div>
+    <div id="rAccBox"><strong id="rAcc"></strong>träffsäkerhet</div>
     <div><strong id="rTime"></strong>tid</div>
-    <div><strong id="rAvg"></strong>genomsnittligt avstånd</div>
+    <div id="rAvgBox"><strong id="rAvg"></strong>genomsnittligt avstånd</div>
     <div><strong id="rMast"></strong>behärskning (<span id="rMastRange"></span>)</div>
   </div>
   <div id="rInfoBox" class="info-box" hidden></div>
   <div id="rGold" class="gold-note"></div>
-  <table><thead><tr><th>Plats</th><th class="n">Avstånd</th><th class="n">Träff</th></tr></thead><tbody id="rRows"></tbody></table>
+  <table><thead><tr><th id="rH1">Plats</th><th class="n" id="rH2">Avstånd</th><th class="n" id="rH3">Träff</th></tr></thead><tbody id="rRows"></tbody></table>
   <div class="actions">
     <button id="again">Spela igen</button>
     <button id="toMenu" class="ghost">Till menyn</button>
