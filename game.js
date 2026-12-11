@@ -145,8 +145,21 @@ var GAME_TYPE_KEY = 'jordglobsquiz.spellage.v1';
 // matched are listed in the console; add them here as  'name in platser.js': 'name in the GeoJSON'.
 var COUNTRIES_SRC = 'ne_50m_admin_0_countries.json';
 var COUNTRY_ALIASES = {};
+// Flags on the menu dots (circle-flags, one SVG per lower-case ISO 3166 code, e.g. assets/circle-flags/se.svg).
+// The code comes from the GeoJSON (ISO_A2_EH, else ISO_A2); a row in platser.js can also set it with  iso: 'tv'.
+var FLAG_DIR = 'assets/circle-flags/';
+var ISO_FALLBACK = { 'Tuvalu':'tv', 'Kosovo':'xk', 'Frankrike':'fr', 'Norge':'no' };   // older Natural Earth files have -99 for some of these
 var CHOICES = 3;             // alternatives per question
 var DISTRACTOR_POOL = 8;     // the wrong alternatives are drawn from this many nearest countries (nearby = harder)
+// Camera flight to the next country: ease in/out, rising in an arc (zoomed out mid-way) like Google Earth
+var FLY_MS_BASE = 1500;      // duration = base + per-radian x distance, kept between MIN and MAX
+var FLY_MS_PER_RAD = 900;
+var FLY_MS_MIN = 1100, FLY_MS_MAX = 2700;
+var FLY_ACCEL = 0.35;        // share of the flight spent speeding up; the rest is a long, soft braking
+var FLY_SOFT = 4;            // softness of the braking (2 = plain, higher = longer gentle glide at the end)
+var FLY_ARC = 1.4;           // how far the camera rises mid-way per radian of distance (capped near the default zoom)
+var FLY_ARC_FROM = 0.08, FLY_ARC_FULL = 0.45;   // radians (~500 and ~2900 km): no arc below FROM, growing to full at FULL.
+                             // Short hops then only zoom as much as the next country's size needs.
 var COUNTRY_MIN_Z = 2.05;     // closest zoom for a country question (small countries keep their surroundings)
 var COUNTRY_ZOOM_OUT = 1.65;  // how much room around a country (1 = the country fills the view, higher = more surroundings)
 var HIGHLIGHT_RES = 4096;    // width of the highlight texture in pixels (height is half)
@@ -187,6 +200,13 @@ function slerp(p, q, w, t){
   return p.clone().multiplyScalar(Math.sin((1-t)*w)).add(q.clone().multiplyScalar(Math.sin(t*w))).divideScalar(Math.sin(w));
 }
 function rotationFor(p){ return { y: -Math.PI/2 - p.lon*R, x: clampTilt(p.lat*R) }; }
+// Flight easing: quick quadratic start up to FLY_ACCEL, then a long braking curve of power FLY_SOFT.
+// The two parts meet with the same speed, so there is no jolt where they join.
+function smooth01(x){ x = clamp(x, 0, 1); return x*x*(3 - 2*x); }
+function flyEase(t){
+  var a = FLY_ACCEL, k = FLY_SOFT, B = 1/(1 + k*a/(2*(1 - a))), A = 1 - B;
+  return t < a ? A*(t/a)*(t/a) : 1 - B*Math.pow((1 - t)/(1 - a), k);
+}
 function fitZ(th){ th = Math.max(th, 0.04); return clampZ(Math.cos(th) + Math.sin(th)/(FIT*TANH)); }
 function subsolar(){
   var now = new Date(), N = (now - Date.UTC(now.getUTCFullYear(),0,1))/864e5 + 1,
@@ -447,6 +467,7 @@ function shuffle(a){
 }
 function accuracy(km){ return clamp(100*(1 - km/ZERO_KM), 0, 100); }
 function fmt(n){ return Math.round(n).toLocaleString('sv'); }
+function r1(n){ return Math.round(n*10)/10; }   // one decimal, as a number
 function fmt1(n){ return n.toLocaleString('sv', { minimumFractionDigits:1, maximumFractionDigits:1 }); }   // 12,3
 function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 
@@ -595,11 +616,33 @@ function createGlobe(host, onPlace){
     kick();
   };
   G.cam = cam;
+  G.flight = null;
+  G.flyTo = function(view){
+    G.target = null; G.dragRot = null;
+    var to = rotationFor(view), y0 = globe.rotation.y, x0 = globe.rotation.x,
+        ang = angleBetween(vec(x0/R, (-Math.PI/2 - y0)/R), vec(view.lat, view.lon)),   // from the view centre now
+        z0 = cam.position.z, z1 = view.z;
+    G.flight = {
+      t0: performance.now(), dur: clamp(FLY_MS_BASE + FLY_MS_PER_RAD*ang, FLY_MS_MIN, FLY_MS_MAX),
+      y0: y0, x0: x0, dy: wrap(to.y - y0), dx: to.x - x0, z0: z0, z1: z1,
+      h: Math.min(ang*FLY_ARC*smooth01((ang - FLY_ARC_FROM)/(FLY_ARC_FULL - FLY_ARC_FROM)), Math.max(0, DEFZ + 0.8 - Math.max(z0, z1)))
+    };
+    kick();
+  };
   G.worldOf = function(v){ return v.clone().applyQuaternion(globe.quaternion); };   // globe frame -> world
 
   function frame(){
     G.raf = 0;
     var busy = G.keep > 0; if(busy) G.keep--;
+    if(G.flight){
+      var f = G.flight, ft = Math.min(1, (performance.now() - f.t0)/f.dur),
+          fe = flyEase(ft);
+      globe.rotation.y = f.y0 + f.dy*fe;
+      globe.rotation.x = f.x0 + f.dx*fe;
+      cam.position.z = G.camZ = f.z0 + (f.z1 - f.z0)*fe + f.h*Math.sin(Math.PI*fe);   // the arc: highest mid-way, eases down with the braking
+      if(ft >= 1){ G.flight = null; G.camZ = cam.position.z = f.z1; }
+      busy = true;
+    }
     if(G.target){
       var t = G.target;
       globe.rotation.y += wrap(t.y - globe.rotation.y)*.08;
@@ -763,7 +806,7 @@ function createGlobe(host, onPlace){
     marks(); onPlace(G.guess);
   }
   cv.addEventListener('pointerdown', function(e){
-    cv.setPointerCapture(e.pointerId); G.pts[e.pointerId] = { x:e.clientX, y:e.clientY }; G.target = null;
+    cv.setPointerCapture(e.pointerId); G.pts[e.pointerId] = { x:e.clientX, y:e.clientY }; G.target = null; G.flight = null;
     if(Object.keys(G.pts).length >= 2){ G.pinch = { d:pinchDist(), z:G.camZ }; G.down = null; return; }
     G.dragRot = { x:globe.rotation.x, y:globe.rotation.y };
     G.down = { x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY }; G.moved = false; cv.style.cursor = 'grabbing';
@@ -791,7 +834,7 @@ function createGlobe(host, onPlace){
     delete G.pts[e.pointerId]; G.down = null; if(!Object.keys(G.pts).length) G.pinch = null;
   });
   cv.addEventListener('wheel', function(e){
-    e.preventDefault(); G.camZ = clampZ(1 + (G.camZ-1)*(1 + e.deltaY*.001)); kick();
+    e.preventDefault(); G.flight = null; G.camZ = clampZ(1 + (G.camZ-1)*(1 + e.deltaY*.001)); kick();
   }, { passive:false });
 
   function size(){
@@ -836,6 +879,16 @@ function countryView(geom){
   return { lat: ll.lat, lon: ll.lon, z: clamp(fitZ(th*COUNTRY_ZOOM_OUT), COUNTRY_MIN_Z, DEFZ), ctr: ctr, north: vec(north[1], north[0]) };
 }
 
+function isoOf(ft, c){
+  if(c.iso) return String(c.iso).toLowerCase();
+  var p = (ft && ft.properties) || {}, keys = ['ISO_A2_EH', 'ISO_A2'];
+  for(var i = 0; i < keys.length; i++){
+    var v = p[keys[i]] != null ? p[keys[i]] : p[keys[i].toLowerCase()];
+    if(/^[A-Za-z]{2}$/.test(v || '')) return v.toLowerCase();
+  }
+  return ISO_FALLBACK[c.land] || null;
+}
+
 function loadCountries(){
   var norm = function(s){ return String(s == null ? '' : s).trim().toLowerCase(); };
   fetch(COUNTRIES_SRC).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(gj){
@@ -851,7 +904,7 @@ function loadCountries(){
     CITIES.forEach(function(c){ if(isCapital(c) && !seen[c.land]){ seen[c.land] = 1; capitals.push(c); } });
     function claim(c, ft){
       used.push(ft);
-      COUNTRY[c.land] = { geom: ft.geometry, view: countryView(ft.geometry) };
+      COUNTRY[c.land] = { geom: ft.geometry, view: countryView(ft.geometry), iso: isoOf(ft, c) };
     }
     // 1. By name
     capitals.forEach(function(c){
@@ -883,7 +936,7 @@ function loadCountries(){
         var pr = best.properties || {};
         byCoord.push(c.land + ' → ' + (pr.NAME_SV || pr.name_sv || pr.NAME || pr.name || '?'));
       } else {   // not in the file at all (e.g. Tuvalu in the 50m data): a ring around the capital instead
-        COUNTRY[c.land] = { geom: { type: 'Point', coordinates: [c.lon, c.lat] } };
+        COUNTRY[c.land] = { geom: { type: 'Point', coordinates: [c.lon, c.lat] }, iso: isoOf(null, c) };
         COUNTRY[c.land].view = countryView(COUNTRY[c.land].geom);
         missing.push(c.land);
       }
@@ -1096,6 +1149,7 @@ function updateEntry(e, points, now){
 
 // points: 1 = correct, 0.5 = near miss, 0 = wrong
 function learn(c, points){
+  if(roundSnap) roundSnap.played.push(c);
   var k = cityKey(c), now = Date.now(), before = progress[k],
       oldStab = before ? before.stability : null,
       r = before ? recallProbability(before, now) : null;   // chance of remembering at the moment of the answer
@@ -1216,8 +1270,29 @@ function buildModes(){
 }
 
 var MODES = [];
+// Change in menu mastery for every category the last round(s) touched: { type, level, others, by: {id: {before, after}}, fresh }
+var roundSnap = null, lastDeltas = null;
+function takeDeltas(){
+  if(!roundSnap) return;
+  if(roundSnap.played.length){
+    var by = {};
+    MODES.forEach(function(m){
+      if(roundSnap.before[m.id] == null) return;
+      if(!m.pool.some(function(c){ return roundSnap.played.indexOf(c) >= 0; })) return;
+      by[m.id] = { before: roundSnap.before[m.id], after: r1(masteryInfo(m.pool).exact) };
+    });
+    lastDeltas = { type: roundSnap.type, level: roundSnap.level, others: roundSnap.others, by: by, fresh: true };
+  }
+  roundSnap = null;
+}
+function deltaFor(m){
+  var d = lastDeltas;
+  return d && d.type === gameType && d.level === level && d.others === othersOn ? d.by[m.id] : null;
+}
+
 function showMenu(){
   hideDotTip();
+  takeDeltas();   // MODES still holds the categories the round was played with
   clearInterval(timerId); clearTimeout(advanceId);
   $('btn').hidden = false;
   $('tags').innerHTML = ''; document.body.classList.remove('country');
@@ -1238,26 +1313,37 @@ function cardHtml(m, i){
       started = m.pool.some(function(c){ return entryOf(c); }),
       name = m.quick ? m.label : m.id,   // continents: the heading above the list already says "Huvudstäder per världsdel"
       count = n + (isCountryGame() ? (n === 1 ? ' land' : ' länder') : (n === 1 ? ' stad' : ' städer')),
-      status = !n ? (m.desc || '') : !started ? 'Inte påbörjad' : (mi.gold ? '★ ' : '') + 'Behärskning ' + mi.pct + ' %',
-      visual = '';
+      status = !n ? (m.desc || '') : !started ? 'Inte påbörjad' : mi.gold ? '★ Behärskning 100 %' : 'Behärskning ' + fmt1(r1(mi.exact)) + ' %',
+      visual = '', dl = n && started ? deltaFor(m) : null, dHtml = '';
+  var k = dl ? r1(dl.after - dl.before) : 0;   // difference of the shown (one-decimal) values, as on the results screen
+  if(k){                                        // no change: nothing shown
+    dHtml = ' <span class="m-delta ' + (k > 0 ? 'up' : 'down') + '">(' + (k > 0 ? '+' : '−') + fmt1(Math.abs(k)) + ')</span>';
+  }
   if(n && m.quick){
-    visual = '<span class="m-bar" style="--p:' + (started ? mi.pct : 0) + '%"></span>';
+    // right after a round the bar starts at the old value and grows to the new one (see renderMenu)
+    var grow = dl && lastDeltas.fresh && k !== 0;
+    visual = '<span class="m-bar" style="--p:' + (grow ? dl.before : started ? r1(mi.exact) : 0) + '%"' +
+             (grow ? ' data-to="' + r1(mi.exact) + '"' : '') + '></span>';
   } else if(n){
     visual = '<span class="m-dots">' + m.pool
       .map(function(c){
         var e = entryOf(c);
-        return { p: Math.round(cityMastery(e)*100), seen: !!e, name: isCountryGame() ? c.land : c.stad + ', ' + c.land };
+        var info = COUNTRY[c.land];
+        return { p: Math.round(cityMastery(e)*100), seen: !!e, iso: info && info.iso,
+                 name: isCountryGame() ? c.land : c.stad + ', ' + c.land };
       })
       .sort(function(a, b){ return b.p - a.p; })   // fullest dots first, so the row reads like a progress bar
       .map(function(d){
-        return '<i style="--p:' + d.p + '%" data-tip="' + esc(d.name + ': ' + (d.seen ? d.p + ' %' : 'inte påbörjad')) + '"></i>';
+        // with a flag: the flag shows through from the bottom as mastery grows; without one: the plain dot as before
+        return '<i' + (d.iso ? ' class="flag"' : '') + ' style="--p:' + d.p + '%' +
+               (d.iso ? ';--f:url(' + FLAG_DIR + d.iso + '.svg)' : '') + '" data-tip="' + esc(d.name + ': ' + (d.seen ? d.p + ' %' : 'inte påbörjad')) + '"></i>';
       }).join('') + '</span>';
   }
   return '<button type="button" class="m-card' + (m.quick ? ' m-world' : '') + (mi.gold ? ' gold' : '') + '" data-i="' + i + '"' + (n ? '' : ' disabled') +
            (m.quick ? '' : ' style="--map-order:' + (CONTINENT_MAP_ORDER.indexOf(m.id) + 1 || 99) + '"') + '>' +
            '<span class="m-head"><span class="m-name">' + esc(name) + '</span><span class="m-count">' + count + '</span></span>' +
            '<span class="m-play" aria-hidden="true">▶</span>' +
-           '<span class="m-status">' + esc(status) + '</span>' + visual +
+           '<span class="m-status">' + esc(status) + dHtml + '</span>' + visual +
          '</button>';
 }
 
@@ -1272,6 +1358,11 @@ function renderMenu(){
   });
   $('worldCard').innerHTML = world;
   $('modes').innerHTML = list;
+  var bar = $('worldCard').querySelector('.m-bar[data-to]');
+  if(bar){   // two frames: the first paints the old value, the second starts the transition to the new one
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){ bar.style.setProperty('--p', bar.getAttribute('data-to') + '%'); }); });
+  }
+  if(lastDeltas) lastDeltas.fresh = false;   // animate once; switching level and back shows the numbers without replaying it
 }
 
 $('typeSeg').addEventListener('click', function(e){
@@ -1327,7 +1418,7 @@ function show(i){
     $('btn').hidden = true;   // the country game moves on by itself
     G.pinOff = true;
     G.highlight(info.geom);
-    G.resetView(info.view);
+    G.flyTo(info.view);
     arrowView = info.view;
     $('choices').innerHTML = choicesFor(c).map(function(n, k){
       return '<button type="button" data-n="' + esc(n) + '"><span class="k">' + (k+1) + '</span>' + esc(n) + '</button>';
@@ -1346,6 +1437,12 @@ function startGame(mode){
   if(!mode.pool.length) return;
   clearTimeout(advanceId);
   currentMode = mode;
+  // Mastery of every menu category before playing, for the "(+5)" on the menu afterwards. Taken when leaving
+  // the menu, so several rounds in a row ("Spela igen") add up until the player is back in the menu.
+  if(!roundSnap){
+    roundSnap = { type: gameType, level: level, others: othersOn, before: {}, played: [] };
+    MODES.forEach(function(m){ roundSnap.before[m.id] = r1(masteryInfo(m.pool).exact); });
+  }
   masteryBefore = masteryInfo(mode.pool);   // for the "how much did it improve" figure on the results screen
   saturatedAtStart = poolSaturated(mode.pool);   // judged BEFORE the round: the cities played now would otherwise always look saturated afterwards
   order = pickWeighted(mode.pool, mode.rounds);
@@ -1359,6 +1456,8 @@ function startGame(mode){
 
   $('menu').classList.remove('on');
   $('end').classList.remove('on'); document.body.classList.remove('ov');
+  // One history entry for the whole game (results included), so the browser's back button returns to the menu
+  if(!history.state || history.state.jgq !== 'game'){ try{ history.pushState({ jgq:'game' }, ''); }catch(e){} }
   G.next(mode.view);
   show(0);
 }
@@ -1399,7 +1498,7 @@ function answerCountry(pick){
 var arrowView = null;
 function updateArrow(){
   var a = $('arrow'), cam = G.cam;
-  if(!arrowView || G.target){ a.hidden = true; return; }   // no country, or the camera is still gliding to it
+  if(!arrowView || G.target || G.flight){ a.hidden = true; return; }   // no country, or the camera is still gliding to it
   var w = G.worldOf(arrowView.ctr), front = w.z > 1/cam.position.z, p = w.clone().project(cam), dx, dy;
   if(front && Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.9){ a.hidden = true; return; }
   if(front){ dx = p.x*cam.aspect; dy = p.y; }   // on the near side but off screen: point straight at it
@@ -1412,7 +1511,7 @@ function updateArrow(){
   a.style.transform = 'translate(-50%,-50%) rotate(' + ang + 'rad)';
   a.hidden = false;
 }
-$('arrow').addEventListener('click', function(){ if(arrowView) G.resetView(arrowView); this.blur(); });
+$('arrow').addEventListener('click', function(){ if(arrowView) G.flyTo(arrowView); this.blur(); });
 
 // The country's name rises from just above the country: green when right, red when wrong
 function flyTag(text, ok, view){
@@ -1465,7 +1564,7 @@ function buildInfoHtml(){
   items.push('<b>Kom tillbaka imorgon.</b> Ökningen blir störst när du hunnit glömma lite. Några dagars mellanrum fungerar ännu bättre.');
   return '<p><b>Varför går behärskningen långsamt just nu?</b></p>' +
     '<p>Du har nyss övat på ' + the + ' i den här kategorin. Behärskningen mäter hur stabilt ' + the + ' sitter i långtidsminnet, ' +
-    'och den ökar bara lite av att repetera dem direkt (ändå minst ' + Math.round(MIN_GAIN*100) + ' % per rätt svar). ' +
+    'och den ökar bara lite av att repetera dem om och om igen. ' +
     'Om du tar en paus blir ökningen i behärskning mycket större.</p>' +
     '<p>Det kan du göra:</p><ul>' + items.map(function(t){ return '<li>' + t + '</li>'; }).join('') + '</ul>';
 }
@@ -1506,17 +1605,13 @@ function finish(){
   clearInterval(timerId); clearTimeout(advanceId); tick();
   var country = isCountryGame(),
       right = results.filter(function(r){ return r.ok; }).length,
-      acc = results.reduce(function(s,r){ return s + r.acc; }, 0)/results.length,
-      avg = country ? 0 : results.reduce(function(s,r){ return s + r.km; }, 0)/results.length;
+      avg = country ? 0 : results.reduce(function(s,r){ return s + r.km; }, 0)/results.length;   // only for the end sound
   play((country ? right >= SUCCESS_SHARE*results.length : avg <= SUCCESS_AVG_KM) ? 'success' : 'defeat');
   $('choices').hidden = true;
-  $('rTitle').textContent = 'Resultat: ' + currentMode.label;
+  $('rTitle').textContent = currentMode.label;
   $('rScore').textContent = right + ' / ' + results.length;
   $('rScoreLabel').textContent = country ? 'rätt svar' : 'inom ' + CORRECT_KM + ' km';
-  $('rAccBox').hidden = country; $('rAvgBox').hidden = country;   // the country game has no distances
-  $('rAcc').textContent = Math.round(acc) + '%';
   $('rTime').textContent = clock(Date.now() - t0);
-  $('rAvg').textContent = fmt(avg) + ' km';
   // Round the two values to one decimal FIRST and take the difference of the rounded values, so the change
   // always matches the numbers shown next to it (59,3 → 59,5 gives +0,2, never +0,1)
   var after = masteryInfo(currentMode.pool), el = $('rMast'),
@@ -1524,21 +1619,19 @@ function finish(){
       dm = Math.round((m1 - m0)*10)/10;
   el.textContent = (dm > 0 ? '+' : dm < 0 ? '−' : '') + fmt1(Math.abs(dm)) + ' %';
   el.className = dm > 0 ? 'ok' : dm < 0 ? 'no' : '';
-  $('rMastRange').textContent = (masteryBefore.gold ? '★ ' : '') + fmt1(m0) + ' → ' + (after.gold ? '★ ' : '') + fmt1(m1) + ' %';
   var gn = $('rGold'); gn.style.display = (after.gold && !masteryBefore.gold) ? 'block' : 'none';
   gn.textContent = '★ Full behärskning: ' + currentMode.label + '!';
   // Info icon after the gain, only when every city in the pool was already saturated when the round started
   // (so the small gain is explained by the pool, not by the round itself)
   setupInfo(el, saturatedAtStart && !after.gold);
   $('rH1').textContent = country ? 'Land' : 'Plats';
-  $('rH2').textContent = country ? 'Ditt svar' : 'Avstånd';
-  $('rH3').textContent = country ? '' : 'Träff';
+  $('rH2').textContent = 'Avstånd'; $('rH2').hidden = country;
+  $('rH3').textContent = ''; $('rH3').hidden = !country;
   $('rRows').innerHTML = results.map(function(r){
     var cls = r.ok ? 'ok' : 'no';
     return country
-      ? '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n">' + esc(r.pick) + '</td><td class="n ' + cls + '">' + (r.ok ? '✓' : '✗') + '</td></tr>'
-      : '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n">' + fmt(r.km) +
-        ' km</td><td class="n">' + Math.round(r.acc) + '%</td></tr>';
+      ? '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n ' + cls + '">' + (r.ok ? '✓' : '✗') + '</td></tr>'
+      : '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n">' + fmt(r.km) + ' km</td></tr>';
   }).join('');
   $('end').classList.add('on'); document.body.classList.add('ov');
 }
@@ -1549,7 +1642,14 @@ $('btn').addEventListener('click', function(){
   else finish();
 });
 $('again').addEventListener('click', function(){ startGame(currentMode); });
-$('toMenu').addEventListener('click', function(){ G.next(); showMenu(); });
+$('toMenu').addEventListener('click', function(){
+  if(history.state && history.state.jgq === 'game') history.back();   // popstate below shows the menu
+  else { G.next(); showMenu(); }
+});
+window.addEventListener('popstate', function(){
+  if(!$('menu').classList.contains('on')){ G.next(); showMenu(); }
+  else if(history.state && history.state.jgq === 'game'){ try{ history.replaceState(null, ''); }catch(e){} }   // "forward" while in the menu
+});
 
 // Space or Enter does the same as the main button (the end screen's button when it is open).
 // While the menu is open the keys are left alone, so Tab + Enter works on the menu buttons.
