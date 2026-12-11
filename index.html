@@ -42,13 +42,21 @@ button.icon[aria-pressed="false"] .wave{display:none}
 .choices{display:grid;gap:8px;width:100%;max-width:640px;margin-bottom:6px}   /* phone: stacked, all the same size */
 @media (min-width:600px){.choices{grid-auto-flow:column;grid-auto-columns:1fr}}         /* wider: side by side, equal width */
 .choices[hidden]{display:none}
+.choices{transition:opacity .35s ease-out}
+.choices.waiting{opacity:0;transition:none}         /* during the camera flight: hidden at once, but still taking up space */
+.choices.waiting button{pointer-events:none}
 .choices button{min-width:0;padding:12px 16px;background:rgba(14,26,36,.82);color:var(--ink);border:1px solid var(--line)}
 .choices button:hover:not(:disabled){border-color:var(--gold)}
 .choices button:disabled{background:rgba(14,26,36,.82);color:var(--dim);opacity:.6}
 .choices button.right{background:var(--truth);border-color:var(--truth);color:#fff;opacity:1}
 .choices button.wrong{background:var(--guess);border-color:var(--guess);color:#fff;opacity:1}
-.choices .k{margin-right:8px;color:var(--dim);font-weight:400}
-.choices button.right .k,.choices button.wrong .k{color:rgba(255,255,255,.8)}
+.choices button{display:flex;align-items:center;justify-content:center;gap:10px}
+/* the key to press, drawn as a small keycap; hidden on touch screens and phones */
+.choices .k{flex:none;display:inline-grid;place-items:center;min-width:1.6em;height:1.6em;padding:0 4px;
+  border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:rgba(255,255,255,.04);
+  font:600 .72rem/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--dim)}
+.choices button.right .k,.choices button.wrong .k{color:rgba(255,255,255,.85);border-color:rgba(255,255,255,.45);background:none}
+@media (pointer:coarse),(max-width:599px){.choices .k{display:none}}
 
 /* Country game: name tag that rises from the country after an answer */
 #tags{position:fixed;inset:0;pointer-events:none;z-index:3;overflow:hidden}
@@ -96,10 +104,18 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 /* info icon after the mastery gain + its explanation */
 .stats strong button.info{display:inline-grid;width:22px;height:22px;margin-left:10px;vertical-align:middle;position:relative;top:-2px}
 @media (pointer:coarse){.stats strong button.info{width:28px;height:28px}}
+.stats strong button.info svg{stroke-width:2.5}
 .stats strong button.info svg{width:14px;height:14px}
-.stats strong button.info[aria-expanded="true"]{opacity:1;border-color:var(--gold);color:var(--gold)}
-.info-box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:-6px 0 20px;font-size:.9rem;line-height:1.45;color:var(--dim)}
+.stats strong button.info{opacity:1;color:var(--gold);border-color:var(--gold);background:rgba(255,210,74,.14);animation:infopulse 1.6s ease-out .6s 2}
+.stats strong button.info[aria-expanded="true"]{background:rgba(255,210,74,.3);animation:none}
+@keyframes infopulse{0%{box-shadow:0 0 0 0 rgba(255,210,74,.6)}100%{box-shadow:0 0 0 10px rgba(255,210,74,0)}}
+.info-box{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;padding:12px 16px;margin:-6px 0 20px;font-size:.95rem;line-height:1.45;color:var(--ink)}
 .info-box b{color:var(--ink)}
+.info-box{display:flex;align-items:center;gap:12px}
+.info-box[hidden]{display:none}
+.info-ico{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:var(--gold);
+  border:1px solid var(--gold);background:rgba(255,210,74,.14);animation:infopulse 1.6s ease-out .6s 2}
+.info-ico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .info-box p{margin:0 0 8px}
 .info-box ul{margin:0;padding-left:1.2em}
 .info-box li{margin:4px 0}
@@ -171,8 +187,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .m-status{color:var(--muted);font-size:14px}
 #menu .m-card.gold .m-status{color:var(--star);font-weight:700}
 .m-dots{display:flex;flex-wrap:wrap;gap:5px;grid-column:1/-1}
-/* flag dots: the flag is revealed from the bottom up as mastery grows (--f is the flag image, --p the mastery) */
-.m-dots i.flag{width:18px;height:18px;background:linear-gradient(to top,transparent var(--p),var(--flag-veil) var(--p)),var(--f) center/cover no-repeat,var(--dot)}
+/* flag dots (--f is the flag image) */
+.m-dots i.flag{width:18px;height:18px;background:var(--f) center/cover no-repeat,var(--dot)}   /* flags: no progress shown */
 .m-dots i{width:12px;height:12px;border-radius:50%;background:linear-gradient(to top,var(--dot-on) var(--p),var(--dot) var(--p));transition:transform .1s}
 @media (hover:hover){.m-dots i:hover{transform:scale(1.4)}}
 /* tooltip for a dot: name and mastery */
@@ -205,7 +221,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   #modes{grid-template-columns:repeat(3,1fr)}
   #modes .m-card{order:var(--map-order,99)}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Phones: keep the layout still when switching game type or level (texts of different length no longer re-wrap) */
+@media (max-width:600px){
+  .m-lead{min-height:3em}
+  .m-level{flex-direction:column;align-items:flex-start;gap:6px}
+  .m-level small{min-height:1.5em}
+}
+.m-count,.m-status{white-space:nowrap;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -269,7 +292,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   <div class="stats">
     <div><strong id="rScore"></strong><span id="rScoreLabel">inom 100 km</span></div>
     <div><strong id="rTime"></strong>tid</div>
-    <div><strong id="rMast"></strong>behärskning</div>
+    <div><strong id="rMast"></strong>minnesstyrka</div>
   </div>
   <div id="rInfoBox" class="info-box" hidden></div>
   <div id="rGold" class="gold-note"></div>
