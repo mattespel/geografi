@@ -39,9 +39,10 @@ button.icon[aria-pressed="false"] .wave{display:none}
 @media (pointer:coarse){button.icon{width:40px;height:40px}}
 
 /* ---------- Country game: the answer alternatives ---------- */
-.choices{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;width:100%;max-width:640px;margin-bottom:6px}
+.choices{display:grid;gap:8px;width:100%;max-width:640px;margin-bottom:6px}   /* phone: stacked, all the same size */
+@media (min-width:600px){.choices{grid-auto-flow:column;grid-auto-columns:1fr}}         /* wider: side by side, equal width */
 .choices[hidden]{display:none}
-.choices button{flex:1 1 160px;min-width:0;padding:12px 16px;background:rgba(14,26,36,.82);color:var(--ink);border:1px solid var(--line)}
+.choices button{min-width:0;padding:12px 16px;background:rgba(14,26,36,.82);color:var(--ink);border:1px solid var(--line)}
 .choices button:hover:not(:disabled){border-color:var(--gold)}
 .choices button:disabled{background:rgba(14,26,36,.82);color:var(--dim);opacity:.6}
 .choices button.right{background:var(--truth);border-color:var(--truth);color:#fff;opacity:1}
@@ -76,10 +77,11 @@ body.ov .top,body.ov .bottom{visibility:hidden}   /* no ghost text behind the me
 
 /* ---------- Results screen ---------- */
 .card{max-width:560px;margin:0 auto}
-.card h2{font-family:Georgia,serif;font-size:2rem;margin:.2em 0 .6em}
+.card .r-kicker{margin:.4em 0 0;color:var(--dim);font-size:.85rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+.card h2{font-family:Georgia,serif;font-size:2rem;line-height:1.15;margin:.15em 0 .6em}
 .stats{display:flex;gap:28px;flex-wrap:wrap;margin-bottom:20px}
 .stats div{font-size:.9rem;color:var(--dim)}
-.stats div[hidden]{display:none}
+.stats div[hidden],th[hidden]{display:none}
 .stats strong{display:block;font-size:2rem;color:var(--ink);font-family:Georgia,serif}
 table{width:100%;border-collapse:collapse;margin-bottom:22px;font-size:.95rem}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
@@ -109,7 +111,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   --bg:#0c1726;--card:#152438;--card-hi:#1b2e46;--line:#26394f;
   --text:#eef2f7;--muted:#93a4b8;--accent:#5db7e0;
   --dot:#2c4058;--dot-on:#4cc790;--star:#ffd147;
-  --world-a:#1b4f7c;--world-b:#17707f;
+  --world-a:#1b4f7c;--world-b:#17707f;--flag-veil:rgba(12,23,38,.75);--down:#e8806b;
   --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   color-scheme:dark;
@@ -119,7 +121,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   --bg:#eef2f7;--card:#ffffff;--card-hi:#f5f8fc;--line:#d5dde7;
   --text:#132033;--muted:#5b6b7e;--accent:#1f6fa8;
   --dot:#d9e1ea;--dot-on:#2f9e6e;--star:#a87900;
-  --world-a:#2b6a9e;--world-b:#1f8a93;
+  --world-a:#2b6a9e;--world-b:#1f8a93;--flag-veil:rgba(238,242,247,.75);--down:#c0472f;
   color-scheme:light}
 .m-main{max-width:960px;margin:0 auto;padding:40px 24px 64px}
 .m-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
@@ -169,6 +171,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .m-status{color:var(--muted);font-size:14px}
 #menu .m-card.gold .m-status{color:var(--star);font-weight:700}
 .m-dots{display:flex;flex-wrap:wrap;gap:5px;grid-column:1/-1}
+/* flag dots: the flag is revealed from the bottom up as mastery grows (--f is the flag image, --p the mastery) */
+.m-dots i.flag{width:18px;height:18px;background:linear-gradient(to top,transparent var(--p),var(--flag-veil) var(--p)),var(--f) center/cover no-repeat,var(--dot)}
 .m-dots i{width:12px;height:12px;border-radius:50%;background:linear-gradient(to top,var(--dot-on) var(--p),var(--dot) var(--p));transition:transform .1s}
 @media (hover:hover){.m-dots i:hover{transform:scale(1.4)}}
 /* tooltip for a dot: name and mastery */
@@ -184,7 +188,16 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .m-world .m-count,.m-world .m-status{color:rgba(255,255,255,.82)}
 #menu .m-world.gold .m-status{color:#ffe08a;font-weight:700}
 .m-world .m-play{width:52px;height:52px;background:rgba(255,255,255,.18);color:#fff;border:0;font-size:18px}
-.m-bar{display:block;grid-column:1/-1;height:8px;border-radius:4px;background:linear-gradient(90deg,#fff var(--p),rgba(255,255,255,.25) var(--p))}
+/* --p registered as a percentage, so the bar can animate from the old to the new mastery */
+@property --p{syntax:'<percentage>';inherits:false;initial-value:0%}
+.m-bar{transition:--p 1.4s cubic-bezier(.2,.7,.2,1) .3s;display:block;grid-column:1/-1;height:8px;border-radius:4px;background:linear-gradient(90deg,#fff var(--p),rgba(255,255,255,.25) var(--p))}
+
+/* "(+5)" after the last round */
+.m-delta{font-weight:700}
+#menu .m-delta.up{color:var(--dot-on)}
+#menu .m-delta.down{color:var(--down)}
+#menu .m-world .m-delta.up{color:#b6f5cd}
+#menu .m-world .m-delta.down{color:#ffc2b5}
 
 #modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
 /* wide screens: three columns in world-map order (the order comes from CONTINENT_MAP_ORDER in game.js) */
@@ -251,13 +264,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 </main></div>
 
 <div id="end"><div class="card">
-  <h2 id="rTitle">Resultat</h2>
+  <p class="r-kicker">Resultat</p>
+  <h2 id="rTitle"></h2>
   <div class="stats">
     <div><strong id="rScore"></strong><span id="rScoreLabel">inom 100 km</span></div>
-    <div id="rAccBox"><strong id="rAcc"></strong>träffsäkerhet</div>
     <div><strong id="rTime"></strong>tid</div>
-    <div id="rAvgBox"><strong id="rAvg"></strong>genomsnittligt avstånd</div>
-    <div><strong id="rMast"></strong>behärskning (<span id="rMastRange"></span>)</div>
+    <div><strong id="rMast"></strong>behärskning</div>
   </div>
   <div id="rInfoBox" class="info-box" hidden></div>
   <div id="rGold" class="gold-note"></div>
