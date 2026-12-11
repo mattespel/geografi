@@ -93,6 +93,7 @@ var MASTER_MIN = 0.60;
 // Results screen info icon: shown only when every city in the pool was saturated when the round started, i.e. the
 // spacing-based gain of a correct answer right now (before the MIN_GAIN floor) is below this fraction (0.10 = 10 %).
 var SATURATED_GAIN = 0.10;
+var SATURATED_RECALL = 0.85; // results tip: shown when every answer in the round had at least this chance of being remembered
 // One-time migration from the old strength model (v1): strength s (0..1) becomes stability MASTERY_TARGET_DAYS^s,
 // which keeps the displayed mastery percentages the same. The old data is left untouched in localStorage.
 var OLD_STORE_KEY = 'jordglobsquiz.styrka.v1';
@@ -104,8 +105,8 @@ var SUN_KEY = 'jordglobsquiz.sol.v1';
 // Sounds (files in the sound/ folder next to this file)
 var SOUND_DIR = 'sound/';
 var SOUND_KEY = 'jordglobsquiz.ljud.v1';
-var VERYCORRECT_KM = 25;     // a guess this close plays verycorrect.ogg (instead of correct.ogg)
-var SUCCESS_AVG_KM = 100;    // at the end: average distance this or less plays success.ogg, otherwise defeat.ogg
+// Sounds: correct.ogg / wrong.ogg after each answer; on the results screen success.ogg if every answer was right,
+// otherwise verycorrect.ogg
 // Difficulty levels. A city is included if its svårighet (0..1 in platser.js) is <= the level's max.
 // Levels are cumulative: "Medel" includes the easy cities too, "Svårt" includes everything.
 var LEVELS = [
@@ -135,8 +136,8 @@ var DEFAULT_THEME = 'dark';
 // Game type, chosen on the start page like the difficulty. 'stad' = place a pin on the capital,
 // 'land' = the globe highlights a country and the player picks its name among CHOICES alternatives.
 var GAME_TYPES = [
-  { id:'land', name:'Länder',      desc:'Känn igen det markerade landet bland tre alternativ' },
-  { id:'stad', name:'Huvudstäder', desc:'Sätt en nål där huvudstaden ligger' }
+  { id:'land', name:'Länder',      desc:'Känn igen det markerade landet' },
+  { id:'stad', name:'Huvudstäder', desc:'Sätt en nål på huvudstaden' }
 ];
 var DEFAULT_TYPE = 'land';   // first visit: the country game
 var GAME_TYPE_KEY = 'jordglobsquiz.spellage.v1';
@@ -150,11 +151,12 @@ var COUNTRY_ALIASES = {};
 var FLAG_DIR = 'assets/circle-flags/';
 var ISO_FALLBACK = { 'Tuvalu':'tv', 'Kosovo':'xk', 'Frankrike':'fr', 'Norge':'no' };   // older Natural Earth files have -99 for some of these
 var CHOICES = 3;             // alternatives per question
+var CHOICES_DELAY = 300;     // ms after the camera has landed before the alternatives appear (they are hidden during the flight)
 var DISTRACTOR_POOL = 8;     // the wrong alternatives are drawn from this many nearest countries (nearby = harder)
 // Camera flight to the next country: ease in/out, rising in an arc (zoomed out mid-way) like Google Earth
-var FLY_MS_BASE = 1500;      // duration = base + per-radian x distance, kept between MIN and MAX
+var FLY_MS_BASE = 1800;      // duration = base + per-radian x distance, kept between MIN and MAX
 var FLY_MS_PER_RAD = 900;
-var FLY_MS_MIN = 1100, FLY_MS_MAX = 2700;
+var FLY_MS_MIN = 1500, FLY_MS_MAX = 2700;
 var FLY_ACCEL = 0.35;        // share of the flight spent speeding up; the rest is a long, soft braking
 var FLY_SOFT = 4;            // softness of the braking (2 = plain, higher = longer gentle glide at the end)
 var FLY_ARC = 1.4;           // how far the camera rises mid-way per radian of distance (capped near the default zoom)
@@ -175,7 +177,6 @@ var SMALL_COUNTRY_KM2 = 8000;  // countries with less land than this get a ring 
 var RING_GROUP_DEG = 4;      // islands closer than this (degrees) share one ring
 var RING_MIN_DEG = 0.6, RING_MARGIN_DEG = 0.35;   // smallest ring radius, and the gap between the land and the ring
 var COUNTRY_DIFFICULTY_FIELD = 'landsvårighet';   // optional per-country difficulty in platser.js; without it the capital's svårighet is used
-var SUCCESS_SHARE = 0.8;     // country game: this share of right answers plays success.ogg, otherwise defeat.ogg
 
 /* ---------- 2. QUESTIONS: edit platser.js, not this file ---------- */
 var CITIES = window.PLATSER || [];
@@ -617,6 +618,9 @@ function createGlobe(host, onPlace){
   };
   G.cam = cam;
   G.flight = null;
+  // Lift: shifts the whole picture up by this many CSS px (e.g. above stacked answer buttons). Eased in frame().
+  G.lift = 0; G.liftT = 0;
+  G.setLift = function(px){ G.liftT = Math.round(px); kick(); };
   G.flyTo = function(view){
     G.target = null; G.dragRot = null;
     var to = rotationFor(view), y0 = globe.rotation.y, x0 = globe.rotation.x,
@@ -640,8 +644,13 @@ function createGlobe(host, onPlace){
       globe.rotation.y = f.y0 + f.dy*fe;
       globe.rotation.x = f.x0 + f.dx*fe;
       cam.position.z = G.camZ = f.z0 + (f.z1 - f.z0)*fe + f.h*Math.sin(Math.PI*fe);   // the arc: highest mid-way, eases down with the braking
-      if(ft >= 1){ G.flight = null; G.camZ = cam.position.z = f.z1; }
+      if(ft >= 1){ G.flight = null; G.camZ = cam.position.z = f.z1; land(); }
       busy = true;
+    }
+    if(G.liftT !== G.lift){
+      G.lift += (G.liftT - G.lift)*.15;
+      if(Math.abs(G.liftT - G.lift) < .5) G.lift = G.liftT;
+      applyLift(); busy = true;
     }
     if(G.target){
       var t = G.target;
@@ -697,6 +706,13 @@ function createGlobe(host, onPlace){
     ren.render(sc, cam);
     if(G.onFrame) G.onFrame();
     if(busy) G.raf = requestAnimationFrame(frame);
+  }
+  G.onLand = null;   // called once when the current flight ends or the player takes over
+  function land(){ var cb = G.onLand; G.onLand = null; if(cb) cb(); }
+  function applyLift(){
+    var w = host.clientWidth, h = host.clientHeight;
+    if(!G.lift || !w || !h) cam.clearViewOffset();
+    else cam.setViewOffset(w, h, 0, G.lift, w, h);   // view a window lower in the full image = picture moves up
   }
   function kick(){ G.keep = 2; if(!G.raf) G.raf = requestAnimationFrame(frame); }
 
@@ -806,7 +822,7 @@ function createGlobe(host, onPlace){
     marks(); onPlace(G.guess);
   }
   cv.addEventListener('pointerdown', function(e){
-    cv.setPointerCapture(e.pointerId); G.pts[e.pointerId] = { x:e.clientX, y:e.clientY }; G.target = null; G.flight = null;
+    cv.setPointerCapture(e.pointerId); G.pts[e.pointerId] = { x:e.clientX, y:e.clientY }; G.target = null; if(G.flight){ G.flight = null; land(); }
     if(Object.keys(G.pts).length >= 2){ G.pinch = { d:pinchDist(), z:G.camZ }; G.down = null; return; }
     G.dragRot = { x:globe.rotation.x, y:globe.rotation.y };
     G.down = { x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY }; G.moved = false; cv.style.cursor = 'grabbing';
@@ -834,19 +850,19 @@ function createGlobe(host, onPlace){
     delete G.pts[e.pointerId]; G.down = null; if(!Object.keys(G.pts).length) G.pinch = null;
   });
   cv.addEventListener('wheel', function(e){
-    e.preventDefault(); G.flight = null; G.camZ = clampZ(1 + (G.camZ-1)*(1 + e.deltaY*.001)); kick();
+    e.preventDefault(); if(G.flight){ G.flight = null; land(); } G.camZ = clampZ(1 + (G.camZ-1)*(1 + e.deltaY*.001)); kick();
   }, { passive:false });
 
   function size(){
     var w = host.clientWidth, h = host.clientHeight;
-    if(w && h){ ren.setSize(w, h, false); cam.aspect = w/h; cam.updateProjectionMatrix(); kick(); }
+    if(w && h){ ren.setSize(w, h, false); cam.aspect = w/h; applyLift(); cam.updateProjectionMatrix(); kick(); }
   }
   window.addEventListener('resize', size); size();
   return G;
 }
 
 /* ---------- 5. MENU & GAME ---------- */
-var G, order, idx, results, t0, timerId, currentMode, masteryBefore, saturatedAtStart, advanceId;
+var G, order, idx, results, t0, timerId, currentMode, masteryBefore, advanceId, roundRecall = [];
 
 function clock(ms){ var s = Math.floor(ms/1000); return Math.floor(s/60) + ':' + ('0' + (s%60)).slice(-2); }
 function tick(){ $('timer').textContent = clock(Date.now() - t0); }
@@ -987,7 +1003,7 @@ function renderSound(){
   b.title = t; b.setAttribute('aria-label', t);
 }
 var SOUNDS = {};
-['success', 'defeat', 'verycorrect', 'correct', 'wrong'].forEach(function(n){
+['success', 'verycorrect', 'correct', 'wrong'].forEach(function(n){
   var a = new Audio(SOUND_DIR + n + '.ogg'); a.preload = 'auto'; SOUNDS[n] = a;
 });
 function play(n){
@@ -1153,6 +1169,7 @@ function learn(c, points){
   var k = cityKey(c), now = Date.now(), before = progress[k],
       oldStab = before ? before.stability : null,
       r = before ? recallProbability(before, now) : null;   // chance of remembering at the moment of the answer
+  roundRecall.push(before ? recallNow(before, now) : null);   // recallNow: a city answered wrongly last time is not "known"
   progress[k] = updateEntry(before, points, now);            // note: updates the old entry in place
   saveProgress();
   if(LOG_SPACING){
@@ -1297,6 +1314,8 @@ function showMenu(){
   $('btn').hidden = false;
   $('tags').innerHTML = ''; document.body.classList.remove('country');
   arrowView = null; $('arrow').hidden = true;
+  clearTimeout(revealId);
+  if(G){ G.setLift(0); G.onLand = null; }
   $('end').classList.remove('on');
   $('city').textContent = 'Jordglobsquiz'; $('hint').textContent = '';
   $('count').textContent = ''; $('timer').textContent = '';
@@ -1313,7 +1332,7 @@ function cardHtml(m, i){
       started = m.pool.some(function(c){ return entryOf(c); }),
       name = m.quick ? m.label : m.id,   // continents: the heading above the list already says "Huvudstäder per världsdel"
       count = n + (isCountryGame() ? (n === 1 ? ' land' : ' länder') : (n === 1 ? ' stad' : ' städer')),
-      status = !n ? (m.desc || '') : !started ? 'Inte påbörjad' : mi.gold ? '★ Behärskning 100 %' : 'Behärskning ' + fmt1(r1(mi.exact)) + ' %',
+      status = !n ? (m.desc || '') : !started ? 'Inte påbörjad' : mi.gold ? '★ Minnesstyrka 100 %' : 'Minnesstyrka ' + fmt1(r1(mi.exact)) + ' %',
       visual = '', dl = n && started ? deltaFor(m) : null, dHtml = '';
   var k = dl ? r1(dl.after - dl.before) : 0;   // difference of the shown (one-decimal) values, as on the results screen
   if(k){                                        // no change: nothing shown
@@ -1332,7 +1351,7 @@ function cardHtml(m, i){
         return { p: Math.round(cityMastery(e)*100), seen: !!e, iso: info && info.iso,
                  name: isCountryGame() ? c.land : c.stad + ', ' + c.land };
       })
-      .sort(function(a, b){ return b.p - a.p; })   // fullest dots first, so the row reads like a progress bar
+      .sort(function(a, b){ return a.name.localeCompare(b.name, 'sv'); })   // alphabetical: easy to find a country
       .map(function(d){
         // with a flag: the flag shows through from the bottom as mastery grows; without one: the plain dot as before
         return '<i' + (d.iso ? ' class="flag"' : '') + ' style="--p:' + d.p + '%' +
@@ -1420,15 +1439,21 @@ function show(i){
     G.highlight(info.geom);
     G.flyTo(info.view);
     arrowView = info.view;
+    $('choices').classList.add('waiting');   // before the new names go in, so they never flash
     $('choices').innerHTML = choicesFor(c).map(function(n, k){
       return '<button type="button" data-n="' + esc(n) + '"><span class="k">' + (k+1) + '</span>' + esc(n) + '</button>';
     }).join('');
     $('choices').hidden = false;
+    G.setLift(choicesLift());
+    // Hidden (but keeping their place) while the camera flies, so the player can try to recognise the country first
+    clearTimeout(revealId);
+    $('choices').classList.add('waiting');
+    G.onLand = function(){ revealId = setTimeout(function(){ $('choices').classList.remove('waiting'); }, CHOICES_DELAY); };
   } else {
     $('city').textContent = c.stad; $('hint').textContent = c.land;
     $('msg').textContent = 'Tryck på jordgloben för att sätta din nål.';
     $('btn').textContent = 'Kontrollera svar'; $('btn').hidden = false;
-    G.pinOff = false; G.highlight(null); arrowView = null;
+    G.pinOff = false; G.highlight(null); arrowView = null; G.setLift(0);
     $('choices').hidden = true;
   }
 }
@@ -1444,7 +1469,7 @@ function startGame(mode){
     MODES.forEach(function(m){ roundSnap.before[m.id] = r1(masteryInfo(m.pool).exact); });
   }
   masteryBefore = masteryInfo(mode.pool);   // for the "how much did it improve" figure on the results screen
-  saturatedAtStart = poolSaturated(mode.pool);   // judged BEFORE the round: the cities played now would otherwise always look saturated afterwards
+  roundRecall = [];   // chance of remembering each item at the moment it was answered (null = new)
   order = pickWeighted(mode.pool, mode.rounds);
   idx = 0;
   results = [];
@@ -1466,7 +1491,7 @@ function check(){
   var c = order[idx], g = G.guess, d = hav(g.lat, g.lon, c.lat, c.lon), acc = accuracy(d), ok = d < CORRECT_KM;
   results.push({ name:c.stad, km:d, acc:acc, ok:ok });
   learn(c, pointsFor(d));
-  play(d <= VERYCORRECT_KM ? 'verycorrect' : ok ? 'correct' : 'wrong');
+  play(ok ? 'correct' : 'wrong');
   G.reveal(c);
   $('msg').innerHTML = '<b>' + fmt(d) + ' km ifrån</b><br>' + (ok ? 'Rätt!' : 'Inte inom ' + CORRECT_KM + ' km') +
     '<br><span class="g">●</span> din gissning &nbsp; <span class="t">●</span> rätt plats';
@@ -1513,6 +1538,19 @@ function updateArrow(){
 }
 $('arrow').addEventListener('click', function(){ if(arrowView) G.flyTo(arrowView); this.blur(); });
 
+// Phones (answers stacked): centre the country in the free area between the top texts and the answers,
+// instead of in the middle of the screen. 0 on wider screens.
+var revealId;
+function choicesLift(){
+  if(!window.matchMedia('(max-width:599px)').matches || $('choices').hidden) return 0;
+  var top = document.querySelector('.top').getBoundingClientRect().bottom,
+      ch = $('choices').getBoundingClientRect().top;
+  return Math.max(0, window.innerHeight/2 - (top + ch)/2);
+}
+window.addEventListener('resize', function(){
+  if(G && document.body.classList.contains('country')) G.setLift(choicesLift());
+});
+
 // The country's name rises from just above the country: green when right, red when wrong
 function flyTag(text, ok, view){
   var a = G.screenOf(view.ctr), b = G.screenOf(view.north), el = document.createElement('div');
@@ -1531,82 +1569,21 @@ $('choices').addEventListener('click', function(e){
   b.blur();   // so Space/Enter means "next"
 });
 
-/* --- Info icon on the results screen: why mastery is rising slowly right now, and what to do about it --- */
-var infoBtn = null, infoBox = null;
-
-// All cities of a mode at a given difficulty level (same rules as buildModes)
-function poolFor(mode, lvl){
-  return items().filter(function(c){
-    return (mode.quick || c[CONTINENT_FIELD] === mode.id) && difficultyOf(c) <= LEVELS[lvl].max + 1e-9 && (isCountryGame() || othersOn || isCapital(c));
-  });
-}
-
-// Only suggests what would actually help: other categories / harder levels that still have cities to gain on
-function buildInfoHtml(){
-  var items = [], i, p, land = isCountryGame(),
-      many = land ? 'länder' : 'städer', the = land ? 'länderna' : 'städerna';
-  var otherCategory = MODES.some(function(m){ return m !== currentMode && m.pool.length && !poolSaturated(m.pool); });
-  if(otherCategory) items.push('<b>Byt kategori.</b> Det finns ' + many + ' i andra kategorier som du inte övat på nyligen.');
-  for(i = level + 1; i < LEVELS.length; i++){
-    p = poolFor(currentMode, i);
-    if(p.length && !poolSaturated(p)){
-      items.push('<b>Öka svårighetsgraden.</b> Nivån ”' + esc(LEVELS[i].name) + '” tar med fler ' + many + ' du inte övat på nyligen.');
-      break;
-    }
-  }
-  // The other game type has its own progress: check it by switching type for a moment
-  var saved = gameType;
-  gameType = land ? 'stad' : 'land';
-  p = poolFor(currentMode, level);
-  var otherType = p.length && !poolSaturated(p);
-  gameType = saved;
-  if(otherType) items.push('<b>Byt spelläge.</b> Det finns ' + (land ? 'huvudstäder' : 'länder') + ' i samma kategori som du inte övat på nyligen.');
-  items.push('<b>Kom tillbaka imorgon.</b> Ökningen blir störst när du hunnit glömma lite. Några dagars mellanrum fungerar ännu bättre.');
-  return '<p><b>Varför går behärskningen långsamt just nu?</b></p>' +
-    '<p>Du har nyss övat på ' + the + ' i den här kategorin. Behärskningen mäter hur stabilt ' + the + ' sitter i långtidsminnet, ' +
-    'och den ökar bara lite av att repetera dem om och om igen. ' +
-    'Om du tar en paus blir ökningen i behärskning mycket större.</p>' +
-    '<p>Det kan du göra:</p><ul>' + items.map(function(t){ return '<li>' + t + '</li>'; }).join('') + '</ul>';
-}
-
-// host = the element showing the gain (the icon is placed inside it, right after the number)
-function setupInfo(host, show){
-  if(!infoBtn){
-    infoBtn = document.createElement('button');
-    infoBtn.type = 'button'; infoBtn.className = 'icon info';
-    infoBtn.setAttribute('aria-expanded', 'false'); infoBtn.setAttribute('aria-controls', 'rInfoBox');
-    infoBtn.title = 'Varför går behärskningen långsamt just nu?';
-    infoBtn.setAttribute('aria-label', infoBtn.title);
-    infoBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-5M12 8h.01"/></svg>';
-    infoBtn.addEventListener('click', function(){
-      infoBox.hidden = !infoBox.hidden;
-      infoBtn.setAttribute('aria-expanded', String(!infoBox.hidden));
-      this.blur();   // so Space/Enter keeps meaning "play again", not "toggle the info"
-    });
-  }
-  if(!infoBox){
-    infoBox = $('rInfoBox');
-    if(!infoBox){   // fallback if index.html has no #rInfoBox
-      infoBox = document.createElement('div'); infoBox.id = 'rInfoBox'; infoBox.className = 'info-box';
-      var st = host.closest('.stats'); st.parentNode.insertBefore(infoBox, st.nextSibling);
-    }
-  }
-  infoBox.hidden = true;
-  infoBtn.setAttribute('aria-expanded', 'false');
-  if(show){
-    infoBox.innerHTML = buildInfoHtml();
-    host.appendChild(infoBtn);   // host.textContent was just set, so the icon ends up after the number
-  } else if(infoBtn.parentNode){
-    infoBtn.parentNode.removeChild(infoBtn);
-  }
+/* --- Results screen note: shown when the round only had items the player knows well right now --- */
+function setupInfo(show){
+  var box = $('rInfoBox');
+  box.hidden = !show;
+  // the pulsing exclamation mark restarts every time, because the content is rebuilt
+  if(show) box.innerHTML = '<span class="info-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg></span>' +
+    '<span>Du kan <b>dessa</b> ' + (isCountryGame() ? 'länder' : 'städer') + ' bra <b>just nu</b>, ' +
+    'och därför ökar minnesstyrkan långsamt. Kom tillbaka senare eller en annan dag så får de en större boost.</span>';
 }
 
 function finish(){
   clearInterval(timerId); clearTimeout(advanceId); tick();
   var country = isCountryGame(),
-      right = results.filter(function(r){ return r.ok; }).length,
-      avg = country ? 0 : results.reduce(function(s,r){ return s + r.km; }, 0)/results.length;   // only for the end sound
-  play((country ? right >= SUCCESS_SHARE*results.length : avg <= SUCCESS_AVG_KM) ? 'success' : 'defeat');
+      right = results.filter(function(r){ return r.ok; }).length, allRight = right === results.length;
+  play(allRight ? 'success' : 'verycorrect');
   $('choices').hidden = true;
   $('rTitle').textContent = currentMode.label;
   $('rScore').textContent = right + ' / ' + results.length;
@@ -1617,13 +1594,14 @@ function finish(){
   var after = masteryInfo(currentMode.pool), el = $('rMast'),
       m0 = Math.round(masteryBefore.exact*10)/10, m1 = Math.round(after.exact*10)/10,
       dm = Math.round((m1 - m0)*10)/10;
-  el.textContent = (dm > 0 ? '+' : dm < 0 ? '−' : '') + fmt1(Math.abs(dm)) + ' %';
+  el.textContent = (dm > 0 ? '+' : dm < 0 ? '−' : '±') + fmt1(Math.abs(dm)) + ' %';
   el.className = dm > 0 ? 'ok' : dm < 0 ? 'no' : '';
   var gn = $('rGold'); gn.style.display = (after.gold && !masteryBefore.gold) ? 'block' : 'none';
-  gn.textContent = '★ Full behärskning: ' + currentMode.label + '!';
+  gn.textContent = '★ Full minnesstyrka: ' + currentMode.label + '!';
   // Info icon after the gain, only when every city in the pool was already saturated when the round started
   // (so the small gain is explained by the pool, not by the round itself)
-  setupInfo(el, saturatedAtStart && !after.gold);
+  setupInfo(!after.gold && allRight && roundRecall.length > 0 &&
+                 roundRecall.every(function(r){ return r !== null && r >= SATURATED_RECALL; }));
   $('rH1').textContent = country ? 'Land' : 'Plats';
   $('rH2').textContent = 'Avstånd'; $('rH2').hidden = country;
   $('rH3').textContent = ''; $('rH3').hidden = !country;
@@ -1656,7 +1634,7 @@ window.addEventListener('popstate', function(){
 // In the country game, the number keys pick an alternative.
 document.addEventListener('keydown', function(e){
   if($('menu').classList.contains('on') || e.repeat) return;
-  if(/^[1-9]$/.test(e.key) && !$('choices').hidden && !$('end').classList.contains('on')){
+  if(/^[1-9]$/.test(e.key) && !$('choices').hidden && !$('choices').classList.contains('waiting') && !$('end').classList.contains('on')){
     var c = $('choices').children[+e.key - 1];
     if(c && !c.disabled) c.click();
     return;
