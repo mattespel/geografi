@@ -187,7 +187,6 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
 .m-play{grid-row:span 2;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
   border:1.5px solid var(--line);color:var(--text);font-size:14px}
 .m-status{color:var(--muted);font-size:14px}
-#menu .m-card.gold .m-status{color:var(--star);font-weight:700}
 
 /* "Hela världen": a deep ocean gradient with white text (replaces the yellow) */
 #menu .m-world{margin-top:28px;background:linear-gradient(135deg,var(--world-a),var(--world-b));color:#fff;border:0;border-radius:20px;padding:26px 28px}
@@ -195,24 +194,16 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
 #menu .m-world:focus-visible{outline-color:var(--text)}
 .m-world .m-name{font:700 1.6rem/1.2 var(--serif)}
 .m-world .m-count,.m-world .m-status{color:rgba(255,255,255,.82)}
-#menu .m-world.gold .m-status{color:#ffe08a;font-weight:700}
 .m-world .m-play{width:52px;height:52px;background:rgba(255,255,255,.18);color:#fff;border:0;font-size:18px}
 /* --p registered as a percentage, so the bar can animate from the old to the new mastery */
 @property --p{syntax:'<percentage>';inherits:false;initial-value:0%}
 .m-bar{transition:--p 1.4s cubic-bezier(.2,.7,.2,1) .3s;display:block;grid-column:1/-1;height:8px;border-radius:4px;background:linear-gradient(90deg,#fff var(--p),rgba(255,255,255,.25) var(--p))}
 
-/* "(+5)" after the last round */
-.m-delta{font-weight:700}
-#menu .m-delta.up{color:var(--dot-on)}
-#menu .m-delta.down{color:var(--down)}
-#menu .m-world .m-delta.up{color:#b6f5cd}
-#menu .m-world .m-delta.down{color:#ffc2b5}
-
 /* continent cards with a checkbox (the whole card toggles it) */
-#menu .m-cont{cursor:pointer;position:relative;-webkit-user-select:none;user-select:none}
+#menu .m-cont{grid-template-columns:auto 1fr auto;gap:14px;padding:9px 14px;border-radius:10px;cursor:pointer;position:relative;-webkit-user-select:none;user-select:none}
 .m-cont input{position:absolute;opacity:0;width:0;height:0}
-.m-check{grid-row:span 2;width:28px;height:28px;border-radius:8px;border:1.5px solid var(--line);display:grid;place-items:center;transition:background .15s,border-color .15s}
-.m-check::after{content:"";width:7px;height:13px;margin-top:-3px;border:solid var(--bg);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);opacity:0}
+.m-check{width:22px;height:22px;border-radius:6px;border:1.5px solid var(--line);display:grid;place-items:center;transition:background .15s,border-color .15s}
+.m-check::after{content:"";width:6px;height:11px;margin-top:-3px;border:solid var(--bg);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);opacity:0}
 .m-cont input:checked ~ .m-check{background:var(--accent);border-color:var(--accent)}
 .m-cont input:checked ~ .m-check::after{opacity:1}
 .m-cont input:focus-visible ~ .m-check{outline:3px solid var(--accent);outline-offset:2px}
@@ -220,6 +211,12 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
 #menu .m-cont:has(input:not(:checked)){opacity:.6}
 #menu .m-cont.empty{opacity:.45;cursor:default}
 #menu .m-cont:hover{background:var(--card-hi)}
+.m-cont .m-name{font-size:1rem}
+.m-cont .m-status{display:block;white-space:normal}
+.m-bars{display:flex;align-items:flex-end;gap:3px;height:18px}
+.m-bars i{width:5px;border-radius:2px;background:var(--dot)}
+.m-bars i:nth-child(1){height:7px}.m-bars i:nth-child(2){height:12px}.m-bars i:nth-child(3){height:18px}
+.m-bars i.on{background:var(--dot-on)}
 .m-world .m-sel{font-weight:600;color:#fff}
 .m-world .m-status{white-space:normal}
 
@@ -228,7 +225,7 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
 @media (min-width:900px){.m-groups{grid-template-columns:1fr 1fr}}
 .m-groups:has(#otherSection[hidden]){grid-template-columns:1fr}
 #otherSection[hidden]{display:none}
-.m-list{display:flex;flex-direction:column;gap:12px}
+.m-list{display:flex;flex-direction:column;gap:6px}
 /* Phones: keep the layout still when switching game type or level (texts of different length no longer re-wrap) */
 @media (max-width:600px){
   .m-lead{min-height:3em}
@@ -237,6 +234,25 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
 }
 .m-count,.m-status{white-space:nowrap;font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.m-top>div{flex:1}
+.m-lead{margin-bottom:14px}
+.m-mastery{max-width:420px;margin-bottom:28px}
+.m-mastery-head{display:flex;justify-content:space-between;font-size:14px;color:var(--muted);margin-bottom:6px}
+.m-mastery-head b{color:var(--text);font-variant-numeric:tabular-nums}
+.m-progress{height:10px;border-radius:5px;background:var(--dot);overflow:hidden}
+.m-progress i{display:block;width:0;height:100%;background:var(--dot-on);transition:width .8s ease-out}
+.m-lead{margin-bottom:28px}
+.m-controls{display:flex;flex-wrap:wrap;gap:12px}
+.m-controls .m-level + .m-level{margin-top:0}
+.m-mastery{max-width:none;margin:28px 0 12px}
+#end .m-mastery{margin:0 0 20px}
+#menu .m-world{margin-top:0}
+.m-mastery-head{color:var(--muted,var(--dim))}
+.m-mastery-head b{color:var(--text,var(--ink))}
+.m-progress{background:var(--dot,var(--line))}
+.m-progress i{background:var(--dot-on,#4cc790)}
+#end .m-mastery .d.up{color:#4cc790}
+#end .m-mastery .d.down{color:#e8806b}
 </style>
 </head>
 <body>
@@ -263,6 +279,7 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
     <div>
       <h1>Geografi</h1>
       <p class="m-lead" id="menuLead"></p>
+
     </div>
     <button id="themeBtn" class="m-iconbtn" type="button">
       <svg class="m-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
@@ -270,14 +287,17 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
     </button>
   </div>
 
+  <div class="m-controls">
   <div class="m-level">
     <div class="m-seg" id="typeSeg" role="group" aria-label="Spelläge"></div>
-    <small id="typeDesc"></small>
+    
   </div>
 
   <div class="m-level">
     <div class="m-seg" id="levelSeg" role="group" aria-label="Svårighet"></div>
-    <small id="levelDesc"></small>
+    
+  </div>
+
   </div>
 
   <label class="m-switch" id="othersSwitch">
@@ -285,6 +305,11 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
     <span class="m-track" aria-hidden="true"></span>
     <span class="m-switch-text"><b>Andra städer</b><small id="othersHint"></small></span>
   </label>
+
+  <div class="m-mastery">
+  <div class="m-mastery-head"><span>Framsteg</span><b id="masteryPct">…</b></div>
+  <div class="m-progress" id="masteryBar" role="progressbar" aria-label="Framsteg" aria-valuemin="0" aria-valuemax="100"><i id="masteryFill"></i></div>
+</div>
 
   <div id="worldCard"></div>
 
@@ -294,7 +319,7 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
       <div id="modes" class="m-list"></div>
     </section>
     <section id="otherSection" hidden>
-      <h2>Övrig</h2>
+      <h2>Övriga</h2>
       <div id="otherModes" class="m-list"></div>
     </section>
   </div>
@@ -307,6 +332,10 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
     <div><strong id="rScore"></strong><span id="rScoreLabel">inom 100 km</span></div>
     <div><strong id="rTime"></strong>tid</div>
   </div>
+  <div class="m-mastery" id="endMastery">
+  <div class="m-mastery-head"><span>Framsteg</span><b id="endPct">…</b></div>
+  <div class="m-progress" id="endBar" role="progressbar" aria-label="Framsteg" aria-valuemin="0" aria-valuemax="100"><i id="endFill"></i></div>
+</div>
   <div id="rInfoBox" class="info-box" hidden></div>
   <div id="rGold" class="gold-note"></div>
   <table><thead><tr><th id="rH1">Plats</th><th class="n" id="rH2">Avstånd</th><th class="n" id="rH3">Träff</th></tr></thead><tbody id="rRows"></tbody></table>
