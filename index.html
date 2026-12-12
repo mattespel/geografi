@@ -95,6 +95,8 @@ table{width:100%;border-collapse:collapse;margin-bottom:22px;font-size:.95rem}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
 th{color:var(--dim);font-weight:500}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td .d{font-weight:600;color:var(--dim)}
+td .d.up{color:#4cc790}td .d.down{color:#e8806b}
 .ok{color:#4cc790}.no{color:#e8806b}
 .stats strong.ok{color:#4cc790}.stats strong.no{color:#e8806b}
 .actions{display:flex;gap:12px;position:sticky;bottom:0;margin:0 -18px;padding:12px 18px calc(12px + env(safe-area-inset-bottom,0px));background:rgba(10,20,30,.94)}
@@ -127,7 +129,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   --bg:#0c1726;--card:#152438;--card-hi:#1b2e46;--line:#26394f;
   --text:#eef2f7;--muted:#93a4b8;--accent:#5db7e0;
   --dot:#2c4058;--dot-on:#4cc790;--star:#ffd147;
-  --world-a:#1b4f7c;--world-b:#17707f;--flag-veil:rgba(12,23,38,.75);--down:#e8806b;
+  --world-a:#1b4f7c;--world-b:#17707f;--down:#e8806b;
   --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   color-scheme:dark;
@@ -137,7 +139,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   --bg:#eef2f7;--card:#ffffff;--card-hi:#f5f8fc;--line:#d5dde7;
   --text:#132033;--muted:#5b6b7e;--accent:#1f6fa8;
   --dot:#d9e1ea;--dot-on:#2f9e6e;--star:#a87900;
-  --world-a:#2b6a9e;--world-b:#1f8a93;--flag-veil:rgba(238,242,247,.75);--down:#c0472f;
+  --world-a:#2b6a9e;--world-b:#1f8a93;--down:#c0472f;
   color-scheme:light}
 .m-main{max-width:960px;margin:0 auto;padding:40px 24px 64px}
 .m-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
@@ -187,8 +189,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .m-status{color:var(--muted);font-size:14px}
 #menu .m-card.gold .m-status{color:var(--star);font-weight:700}
 .m-dots{display:flex;flex-wrap:wrap;gap:5px;grid-column:1/-1}
-/* flag dots (--f is the flag image) */
-.m-dots i.flag{width:18px;height:18px;background:var(--f) center/cover no-repeat,var(--dot)}   /* flags: no progress shown */
 .m-dots i{width:12px;height:12px;border-radius:50%;background:linear-gradient(to top,var(--dot-on) var(--p),var(--dot) var(--p));transition:transform .1s}
 @media (hover:hover){.m-dots i:hover{transform:scale(1.4)}}
 /* tooltip for a dot: name and mastery */
@@ -214,6 +214,21 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 #menu .m-delta.down{color:var(--down)}
 #menu .m-world .m-delta.up{color:#b6f5cd}
 #menu .m-world .m-delta.down{color:#ffc2b5}
+
+/* continent cards with a checkbox (the whole card toggles it) */
+#menu .m-cont{cursor:pointer;position:relative;-webkit-user-select:none;user-select:none}
+.m-cont input{position:absolute;opacity:0;width:0;height:0}
+.m-check{grid-row:span 2;width:28px;height:28px;border-radius:8px;border:1.5px solid var(--line);display:grid;place-items:center;transition:background .15s,border-color .15s}
+.m-check::after{content:"";width:7px;height:13px;margin-top:-3px;border:solid var(--bg);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);opacity:0}
+.m-cont input:checked ~ .m-check{background:var(--accent);border-color:var(--accent)}
+.m-cont input:checked ~ .m-check::after{opacity:1}
+.m-cont input:focus-visible ~ .m-check{outline:3px solid var(--accent);outline-offset:2px}
+#menu .m-cont:has(input:checked){border-color:var(--accent)}
+#menu .m-cont:has(input:not(:checked)){opacity:.6}
+#menu .m-cont.empty{opacity:.45;cursor:default}
+#menu .m-cont:hover{background:var(--card-hi)}
+.m-world .m-sel{font-weight:600;color:#fff}
+.m-world .m-status{white-space:normal}
 
 #modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
 /* wide screens: three columns in world-map order (the order comes from CONTINENT_MAP_ORDER in game.js) */
@@ -282,7 +297,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 
   <div id="dotTip" role="tooltip" hidden></div>
 
-  <h2 id="modesTitle">Huvudstäder per världsdel</h2>
+  <h2 id="modesTitle">Världsdelar</h2>
   <div id="modes"></div>
 </main></div>
 
@@ -292,7 +307,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   <div class="stats">
     <div><strong id="rScore"></strong><span id="rScoreLabel">inom 100 km</span></div>
     <div><strong id="rTime"></strong>tid</div>
-    <div><strong id="rMast"></strong>minnesstyrka</div>
   </div>
   <div id="rInfoBox" class="info-box" hidden></div>
   <div id="rGold" class="gold-note"></div>
