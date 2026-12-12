@@ -5,7 +5,7 @@
 var R = Math.PI / 180;
 var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 2, MARKER = 0.8;
 // Day / night shading and sun glow
-var NIGHT    = 0.15;          // night-side brightness (1 = no shading)
+var NIGHT    = 0.20;          // night-side brightness (1 = no shading)
 var SUN_LON  = null;         // null = real UTC time of day; or fixed longitude, e.g. 0
 var SUNDIST  = 500;           // sun distance from globe centre
 var SUNSIZE  = 100.0;          // sun glow apparent size
@@ -119,9 +119,6 @@ var DEFAULT_DIFFICULTY = 1;  // used for cities that have no svårighet value (1
 var LEVEL_KEY = 'jordglobsquiz.niva.v1';
 var CONTINENT_FIELD = 'världsdel';
 var CONTINENT_ORDER = ['Europa', 'Afrika', 'Asien', 'Nordamerika', 'Sydamerika', 'Oceanien']; // menu order (phone, one column)
-// On a wide screen (three columns) the cards are laid out like a world map instead, row by row:
-// Nordamerika | Europa | Asien  /  Sydamerika | Afrika | Oceanien
-var CONTINENT_MAP_ORDER = ['Nordamerika', 'Europa', 'Asien', 'Sydamerika', 'Afrika', 'Oceanien'];
 // Other cities than capitals (for the future). A city in platser.js can have  typ: 'stad'  (or any value other than CAPITAL_VALUE);
 // cities WITHOUT a typ field count as capitals, so the current data needs no changes. They are only played when the
 // "Andra städer" switch on the start page is on.
@@ -145,6 +142,14 @@ var GAME_TYPE_KEY = 'jordglobsquiz.spellage.v1';
 // matched are listed in the console; add them here as  'name in platser.js': 'name in the GeoJSON'.
 var COUNTRIES_SRC = 'ne_50m_admin_0_countries.json';
 var COUNTRY_ALIASES = {};
+// Extra categories next to the continents (country game only). Their items come from a GeoJSON file, one feature per item.
+var US_STATES_SRC = 'js/us_states.geojson';   // properties: iso_3166_2, name_sv, name_en (an optional 'svårighet' property overrides the levels below)
+var STATES_CATEGORY = 'USA:s stater';
+var OTHER_CATEGORIES = {   // shown under "Övrig", unchecked until the player ticks them
+  'USA:s stater': { one: 'stat', many: 'stater', question: 'Vilken delstat?', hint: 'USA' }
+};
+var US_EASY = 'CA TX NY FL AK HI WA IL AZ NV CO MA PA GA MI OH LA OR UT NM'.split(' ');           // svårighet 0.2 (Lätt)
+var US_MEDIUM = 'NJ VA NC MN WI TN IN MO MD KY SC AL OK KS IA NE MT ID WY ND SD CT'.split(' ');   // 0.5 (Medel), the rest 0.9 (Svårt)
 var CHOICES = 3;             // alternatives per question
 var CHOICES_DELAY = 300;     // ms after the camera has landed before the alternatives appear (they are hidden during the flight)
 var DISTRACTOR_POOL = 8;     // the wrong alternatives are drawn from this many nearest countries (nearby = harder)
@@ -162,7 +167,7 @@ var COUNTRY_ZOOM_OUT = 1.65;  // how much room around a country (1 = the country
 var HIGHLIGHT_RES = 4096;    // width of the highlight texture in pixels (height is half)
 var HIGHLIGHT_COLOR = '#8cff9e';   // light green (also used for the arrow that points back to the country)
 var HIGHLIGHT_STR = 0.3;     // strength of the colour fill inside the country (0 = border only)
-var DIM_OUTSIDE = 1.0;       // brightness of everything outside the country while it is shown (1 = no dimming)
+var DIM_OUTSIDE = 0.8;       // brightness of everything outside the country while it is shown (1 = no dimming)
 
 var BORDER_R = 1.0015;       // border height above the surface (1 = surface)
 var MATCH_KM = 60;           // a capital that lies just outside every country shape (coast, small islands) is matched to the nearest shape within this distance
@@ -871,8 +876,11 @@ function isCountryGame(){ return gameType === 'land'; }
 
 /* --- Countries from ne_50m_admin_0_countries.json. A country is represented by its capital's entry in platser.js,
        so it gets the capital's difficulty and continent. --- */
+var STATE_LIST = [], statesState = 'loading';
 var COUNTRY = {}, COUNTRY_LIST = [], countriesState = 'loading';   // COUNTRY[land] = { geom, view }
-function items(){ return isCountryGame() ? COUNTRY_LIST : CITIES; }
+function items(){ return isCountryGame() ? COUNTRY_LIST.concat(STATE_LIST) : CITIES; }
+function infoOf(c){ return COUNTRY[c.key || c.land]; }   // { geom, view } of a country or a state
+function isOtherCat(id){ return !!OTHER_CATEGORIES[id]; }
 
 // Centre and zoom for a country: framed on its largest land mass (so France is not zoomed out to fit French Guiana)
 function countryView(geom){
@@ -953,11 +961,32 @@ function loadCountries(){
   }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
 }
 
+// US states from US_STATES_SRC: each becomes an item like a country (name in land, no capital), in the category STATES_CATEGORY
+function loadStates(){
+  fetch(US_STATES_SRC).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(gj){
+    (gj.features || []).forEach(function(ft){
+      var p = ft.properties || {}, name = p.name_sv || p.name_en || p.name, iso = p.iso_3166_2 || name;
+      if(!name || !polygonsOf(ft.geometry).length) return;
+      var view = countryView(ft.geometry), key = 'stat:' + iso, st = String(iso).replace(/^US-/, ''),
+          d = p[DIFFICULTY_FIELD] != null ? p[DIFFICULTY_FIELD] : US_EASY.indexOf(st) >= 0 ? 0.2 : US_MEDIUM.indexOf(st) >= 0 ? 0.5 : 0.9;
+      COUNTRY[key] = { geom: ft.geometry, view: view };
+      var it = { land: name, stad: '', typ: 'stat', key: key, lat: view.lat, lon: view.lon };
+      it[CONTINENT_FIELD] = STATES_CATEGORY; it[DIFFICULTY_FIELD] = d;
+      STATE_LIST.push(it);
+    });
+    statesState = 'ok';
+  }).catch(function(e){
+    statesState = 'error';
+    console.warn('Kunde inte ladda ' + fullUrl(US_STATES_SRC) + ': ' + e);
+  }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
+}
+
 // The right answer plus CHOICES-1 neighbours, picked at random among the DISTRACTOR_POOL nearest countries
 function choicesFor(c){
-  var me = COUNTRY[c.land].view.ctr,
-      near = COUNTRY_LIST.filter(function(o){ return o.land !== c.land; })
-        .map(function(o){ return { land: o.land, d: angleBetween(me, COUNTRY[o.land].view.ctr) }; })
+  var group = c.typ === 'stat' ? STATE_LIST : COUNTRY_LIST,   // states are mixed up with states, countries with countries
+      me = infoOf(c).view.ctr,
+      near = group.filter(function(o){ return o.land !== c.land; })
+        .map(function(o){ return { land: o.land, d: angleBetween(me, infoOf(o).view.ctr) }; })
         .sort(function(a, b){ return a.d - b.d; })
         .slice(0, DISTRACTOR_POOL);
   return shuffle([c.land].concat(shuffle(near).slice(0, CHOICES - 1).map(function(x){ return x.land; })));
@@ -1083,7 +1112,7 @@ var progress = (function(){
 })();
 function saveProgress(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(progress)); }catch(e){} }
 // Countries have their own progress ('land:Sverige'), separate from the capital ('Stockholm|Sverige')
-function cityKey(c){ return isCountryGame() ? 'land:' + c.land : c.stad + '|' + c.land; }
+function cityKey(c){ return c.key ? c.key : isCountryGame() ? 'land:' + c.land : c.stad + '|' + c.land; }
 function entryOf(c){ return progress[cityKey(c)]; }
 
 // One-time migration from the old strength model. Runs once per browser (see MIGRATED_KEY), and never
@@ -1260,7 +1289,7 @@ function buildModes(){
   }).forEach(function(k){
     var pool = by[k].filter(inPlay);
     modes.push({
-      id: k, label: genitive(k) + (isCountryGame() ? ' länder' : othersActive() ? ' städer' : ' huvudstäder'),
+      id: k, label: isOtherCat(k) ? k : genitive(k) + (isCountryGame() ? ' länder' : othersActive() ? ' städer' : ' huvudstäder'),
       desc: pool.length ? '' : empty, pool: pool, all: by[k],
       view: viewFor(by[k])   // uses all cities of the continent, so it stays the same on every level
     });
@@ -1274,17 +1303,27 @@ var excluded = (function(){
   try{ var v = JSON.parse(localStorage.getItem(CONTINENTS_KEY)); if(Array.isArray(v)) return v; }catch(e){}
   return [];
 })();
-function isChecked(id){ return excluded.indexOf(id) < 0; }
+// "Övrig" categories (US states) start unchecked, so their checked ones are stored in their own list
+var EXTRAS_KEY = 'jordglobsquiz.ovrigt.v1';
+var extras = (function(){
+  try{ var v = JSON.parse(localStorage.getItem(EXTRAS_KEY)); if(Array.isArray(v)) return v; }catch(e){}
+  return [];
+})();
+function isChecked(id){ return isOtherCat(id) ? extras.indexOf(id) >= 0 : excluded.indexOf(id) < 0; }
 
 function joinNames(a){ return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' och ' + a[a.length - 1]; }
 // The quiz: the checked continents that have something to play at this level
 function buildQuiz(){
   var sel = MODES.filter(function(m){ return isChecked(m.id) && m.pool.length; }),
-      pool = [].concat.apply([], sel.map(function(m){ return m.pool; })),
-      all = MODES.length && sel.length === MODES.filter(function(m){ return m.pool.length; }).length;
+      conts = MODES.filter(function(m){ return !isOtherCat(m.id) && m.pool.length; }),
+      selC = sel.filter(function(m){ return !isOtherCat(m.id); }), selO = sel.filter(function(m){ return isOtherCat(m.id); }),
+      ids = function(a){ return a.map(function(m){ return m.id; }); },
+      pool = [].concat.apply([], sel.map(function(m){ return m.pool; }));
   return {
-    id: 'quiz', quiz: true, key: sel.map(function(m){ return m.id; }).join('|'),
-    label: sel.length === 1 ? sel[0].label : all ? 'Hela världen' : joinNames(sel.map(function(m){ return m.id; })),
+    id: 'quiz', quiz: true, cats: ids(sel), key: ids(sel).join('|'),
+    label: sel.length === 1 ? sel[0].label
+         : conts.length && selC.length === conts.length ? 'Hela världen' + (selO.length ? ' och ' + joinNames(ids(selO)) : '')
+         : joinNames(ids(sel)),
     pool: pool, rounds: Math.min(QUICK_ROUNDS, pool.length),
     view: sel.length === 1 ? sel[0].view : viewFor([].concat.apply([], sel.map(function(m){ return m.all; })))
   };
@@ -1314,7 +1353,6 @@ function deltaFor(m){
 }
 
 function showMenu(){
-  hideDotTip();
   takeDeltas();   // MODES and QUIZ still hold the categories the round was played with
   clearInterval(timerId); clearTimeout(advanceId);
   $('btn').hidden = false;
@@ -1332,7 +1370,11 @@ function showMenu(){
   var start = $('startQuiz'); if(start && !start.disabled) start.focus();
 }
 
-function countText(n){ return n + (isCountryGame() ? (n === 1 ? ' land' : ' länder') : (n === 1 ? ' stad' : ' städer')); }
+function unitOf(id, n){
+  var o = OTHER_CATEGORIES[id];
+  return o ? (n === 1 ? o.one : o.many) : isCountryGame() ? (n === 1 ? 'land' : 'länder') : (n === 1 ? 'stad' : 'städer');
+}
+function countText(n, id){ return n + ' ' + unitOf(id, n); }
 // "Minnesstyrka 33,4 % (+1,5)" (the change only right after a round, and only if there was one)
 function statusHtml(m, mi, started){
   if(!m.pool.length) return esc(m.desc || '');
@@ -1342,29 +1384,22 @@ function statusHtml(m, mi, started){
          (k ? ' <span class="m-delta ' + (k > 0 ? 'up' : 'down') + '">(' + (k > 0 ? '+' : '−') + fmt1(Math.abs(k)) + ')</span>' : '');
 }
 
-// A continent: a checkbox card with one flag (or dot) per country / city
+// A category (continent or "Övrig"): a checkbox card
 function continentHtml(m){
-  var n = m.pool.length, mi = masteryInfo(m.pool), started = m.pool.some(function(c){ return entryOf(c); }),
-      dots = !n ? '' : '<span class="m-dots">' + m.pool
-        .map(function(c){
-          var e = entryOf(c);
-          return { p: Math.round(cityMastery(e)*100), seen: !!e, name: isCountryGame() ? c.land : c.stad + ', ' + c.land };
-        })
-        .sort(function(a, b){ return b.p - a.p; })   // fullest dots first, so the row reads like a progress bar
-        .map(function(d){
-          return '<i style="--p:' + d.p + '%" data-tip="' + esc(d.name + ': ' + (d.seen ? d.p + ' %' : 'inte påbörjad')) + '"></i>';
-        }).join('') + '</span>';
-  return '<label class="m-card m-cont' + (mi.gold ? ' gold' : '') + (n ? '' : ' empty') + '" style="--map-order:' + (CONTINENT_MAP_ORDER.indexOf(m.id) + 1 || 99) + '">' +
+  var n = m.pool.length, mi = masteryInfo(m.pool), started = m.pool.some(function(c){ return entryOf(c); });
+  return '<label class="m-card m-cont' + (mi.gold ? ' gold' : '') + (n ? '' : ' empty') + '">' +
            '<input type="checkbox" data-c="' + esc(m.id) + '"' + (isChecked(m.id) ? ' checked' : '') + (n ? '' : ' disabled') + '>' +
-           '<span class="m-head"><span class="m-name">' + esc(m.id) + '</span><span class="m-count">' + countText(n) + '</span></span>' +
+           '<span class="m-head"><span class="m-name">' + esc(m.id) + '</span><span class="m-count">' + countText(n, m.id) + '</span></span>' +
            '<span class="m-check" aria-hidden="true"></span>' +
-           '<span class="m-status">' + statusHtml(m, mi, started) + '</span>' + dots +
+           '<span class="m-status">' + statusHtml(m, mi, started) + '</span>' +
          '</label>';
 }
 
 // The start button for the checked continents
 function quizHtml(q){
-  var n = q.pool.length, sub = !n ? 'Välj minst en världsdel' : q.label + ' · ' + countText(n);
+  var n = q.pool.length, nOther = q.cats.filter(isOtherCat).length,
+      unit = !nOther ? unitOf(null, n) : nOther === q.cats.length ? unitOf(q.cats[0], n) : (n === 1 ? 'plats' : 'platser'),
+      sub = !n ? 'Välj minst en kategori' : q.label + ' · ' + n + ' ' + unit;
   return '<button type="button" id="startQuiz" class="m-card m-world"' + (n ? '' : ' disabled') + '>' +
            '<span class="m-head"><span class="m-name">Starta quiz</span></span>' +
            '<span class="m-play" aria-hidden="true">▶</span>' +
@@ -1378,7 +1413,10 @@ function renderMenu(){
   renderOthers();
   MODES = buildModes();
   QUIZ = buildQuiz();
-  $('modes').innerHTML = MODES.map(continentHtml).join('');
+  var oth = MODES.filter(function(m){ return isOtherCat(m.id); });
+  $('modes').innerHTML = MODES.filter(function(m){ return !isOtherCat(m.id); }).map(continentHtml).join('');
+  $('otherModes').innerHTML = oth.map(continentHtml).join('');
+  $('otherSection').hidden = !(isCountryGame() && oth.length);
   $('worldCard').innerHTML = quizHtml(QUIZ);
 }
 
@@ -1402,34 +1440,25 @@ $('othersToggle').addEventListener('change', function(){
   renderMenu();
 });
 
-// A continent checkbox: save, redraw, and give the focus back to the same checkbox (the cards are rebuilt)
-$('modes').addEventListener('change', function(e){
+// A category checkbox: save, redraw, and give the focus back to the same checkbox (the cards are rebuilt)
+$('groups').addEventListener('change', function(e){
   var id = e.target.getAttribute && e.target.getAttribute('data-c'); if(id == null) return;
-  excluded = excluded.filter(function(x){ return x !== id; });
-  if(!e.target.checked) excluded.push(id);
-  try{ localStorage.setItem(CONTINENTS_KEY, JSON.stringify(excluded)); }catch(err){}
+  if(isOtherCat(id)){
+    extras = extras.filter(function(x){ return x !== id; });
+    if(e.target.checked) extras.push(id);
+    try{ localStorage.setItem(EXTRAS_KEY, JSON.stringify(extras)); }catch(err){}
+  } else {
+    excluded = excluded.filter(function(x){ return x !== id; });
+    if(!e.target.checked) excluded.push(id);
+    try{ localStorage.setItem(CONTINENTS_KEY, JSON.stringify(excluded)); }catch(err){}
+  }
   renderMenu();
-  var again = $('modes').querySelector('input[data-c="' + id.replace(/"/g, '\\"') + '"]');
+  var again = $('groups').querySelector('input[data-c="' + id.replace(/"/g, '\\"') + '"]');
   if(again) again.focus({ preventScroll: true });
 });
 
-// Hovering a dot with the mouse shows that country's or city's mastery
-function hideDotTip(){ $('dotTip').hidden = true; }
-$('menu').addEventListener('pointerover', function(e){
-  var d = e.pointerType === 'mouse' && e.target.closest('.m-dots i[data-tip]'), tip = $('dotTip');
-  if(!d){ tip.hidden = true; return; }
-  tip.textContent = d.getAttribute('data-tip');
-  tip.hidden = false;
-  var r = d.getBoundingClientRect(), half = tip.offsetWidth/2 + 8;
-  tip.style.left = clamp(r.left + r.width/2, half, window.innerWidth - half) + 'px';
-  tip.style.top = (r.top - 8) + 'px';
-});
-$('menu').addEventListener('pointerleave', hideDotTip);
-$('menu').addEventListener('scroll', hideDotTip);
-
 $('menu').addEventListener('click', function(e){
   var b = e.target.closest('#startQuiz'); if(!b || b.disabled) return;
-  hideDotTip();
   startGame(QUIZ);
 });
 
@@ -1440,8 +1469,8 @@ function show(i){
   $('btn').disabled = true;
   document.body.classList.toggle('country', isCountryGame());
   if(isCountryGame()){
-    var info = COUNTRY[c.land];
-    $('city').textContent = 'Vilket land?'; $('hint').textContent = c[CONTINENT_FIELD] || '';
+    var info = infoOf(c), oc = OTHER_CATEGORIES[c[CONTINENT_FIELD]];
+    $('city').textContent = oc ? oc.question : 'Vilket land?'; $('hint').textContent = oc ? oc.hint : (c[CONTINENT_FIELD] || '');
     $('msg').textContent = '';
     $('btn').hidden = true;   // the country game moves on by itself
     G.pinOff = true;
@@ -1520,7 +1549,7 @@ function answerCountry(pick){
     b.disabled = true;
     if(n === c.land) b.classList.add('right'); else if(n === pick) b.classList.add('wrong');
   });
-  flyTag(c.land, ok, COUNTRY[c.land].view);
+  flyTag(c.land, ok, infoOf(c).view);
   clearTimeout(advanceId);
   advanceId = setTimeout(function(){
     if(idx < order.length-1){ idx++; G.next(currentMode.view); show(idx); }
@@ -1584,7 +1613,7 @@ function setupInfo(show){
   box.hidden = !show;
   // the pulsing exclamation mark restarts every time, because the content is rebuilt
   if(show) box.innerHTML = '<span class="info-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg></span>' +
-    '<span>Du kan <b>dessa</b> ' + (isCountryGame() ? 'länder' : 'städer') + ' bra <b>just nu</b>, ' +
+    '<span>Du kan <b>dessa</b> ' + (!isCountryGame() ? 'städer' : currentMode.pool.every(function(c){ return c.typ === 'stat'; }) ? 'stater' : 'länder') + ' bra <b>just nu</b>, ' +
     'och därför ökar minnesstyrkan långsamt. Kom tillbaka senare eller en annan dag så får de en större boost.</span>';
 }
 
@@ -1605,12 +1634,12 @@ function finish(){
   setupInfo(!after.gold && allRight && roundRecall.length > 0 &&
             roundRecall.every(function(r){ return r !== null && r >= SATURATED_RECALL; }));
   $('rH1').textContent = country ? 'Land' : 'Plats';
-  $('rH2').textContent = country ? '' : 'Avstånd';
+  $('rH2').textContent = 'Avstånd'; $('rH2').hidden = country;   // countries have no distance column
   $('rH3').textContent = 'Minnesstyrka';
   $('rRows').innerHTML = results.map(function(r){
     var cls = r.ok ? 'ok' : 'no', p0 = Math.round(r.m0*100), p1 = Math.round(r.m1*100), d = p1 - p0;
     return '<tr><td class="' + cls + '">' + esc(r.name) + '</td>' +
-      '<td class="n ' + cls + '">' + (country ? (r.ok ? '✓' : '✗') : fmt(r.km) + ' km') + '</td>' +
+      (country ? '' : '<td class="n ' + cls + '">' + fmt(r.km) + ' km</td>') +
       '<td class="n">' + p1 + ' % <span class="d ' + (d > 0 ? 'up' : d < 0 ? 'down' : '') + '">(' + (d > 0 ? '+' : d < 0 ? '−' : '±') + Math.abs(d) + ')</span></td></tr>';
   }).join('');
   $('end').classList.add('on'); document.body.classList.add('ov');
@@ -1661,6 +1690,7 @@ function boot(){
     $('arrow').style.color = HIGHLIGHT_COLOR;
     renderSun();
     showMenu();
+    loadStates();
     loadCountries();   // in the background; the menu is redrawn when the countries are ready
   }catch(e){
     fail('Kunde inte starta', (e && e.message) ? e.message : String(e));
