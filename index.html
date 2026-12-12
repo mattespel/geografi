@@ -188,13 +188,6 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
   border:1.5px solid var(--line);color:var(--text);font-size:14px}
 .m-status{color:var(--muted);font-size:14px}
 #menu .m-card.gold .m-status{color:var(--star);font-weight:700}
-.m-dots{display:flex;flex-wrap:wrap;gap:5px;grid-column:1/-1}
-.m-dots i{width:12px;height:12px;border-radius:50%;background:linear-gradient(to top,var(--dot-on) var(--p),var(--dot) var(--p));transition:transform .1s}
-@media (hover:hover){.m-dots i:hover{transform:scale(1.4)}}
-/* tooltip for a dot: name and mastery */
-#dotTip{position:fixed;z-index:6;transform:translate(-50%,-100%);pointer-events:none;white-space:nowrap;
-  background:var(--text);color:var(--bg);font:500 13px/1.3 var(--sans);padding:5px 9px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.3)}
-#dotTip[hidden]{display:none}
 
 /* "Hela världen": a deep ocean gradient with white text (replaces the yellow) */
 #menu .m-world{margin-top:28px;background:linear-gradient(135deg,var(--world-a),var(--world-b));color:#fff;border:0;border-radius:20px;padding:26px 28px}
@@ -230,12 +223,12 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
 .m-world .m-sel{font-weight:600;color:#fff}
 .m-world .m-status{white-space:normal}
 
-#modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
-/* wide screens: three columns in world-map order (the order comes from CONTINENT_MAP_ORDER in game.js) */
-@media (min-width:900px){
-  #modes{grid-template-columns:repeat(3,1fr)}
-  #modes .m-card{order:var(--map-order,99)}
-}
+/* the categories: a list, with "Övrig" beside it on wide screens */
+.m-groups{display:grid;gap:0 32px;align-items:start}
+@media (min-width:900px){.m-groups{grid-template-columns:1fr 1fr}}
+.m-groups:has(#otherSection[hidden]){grid-template-columns:1fr}
+#otherSection[hidden]{display:none}
+.m-list{display:flex;flex-direction:column;gap:12px}
 /* Phones: keep the layout still when switching game type or level (texts of different length no longer re-wrap) */
 @media (max-width:600px){
   .m-lead{min-height:3em}
@@ -295,10 +288,16 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
 
   <div id="worldCard"></div>
 
-  <div id="dotTip" role="tooltip" hidden></div>
-
-  <h2 id="modesTitle">Världsdelar</h2>
-  <div id="modes"></div>
+  <div class="m-groups" id="groups">
+    <section>
+      <h2 id="modesTitle">Världsdelar</h2>
+      <div id="modes" class="m-list"></div>
+    </section>
+    <section id="otherSection" hidden>
+      <h2>Övrig</h2>
+      <div id="otherModes" class="m-list"></div>
+    </section>
+  </div>
 </main></div>
 
 <div id="end"><div class="card">
