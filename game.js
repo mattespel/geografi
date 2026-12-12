@@ -118,7 +118,10 @@ var DIFFICULTY_FIELD = 'svårighet';
 var DEFAULT_DIFFICULTY = 1;  // used for cities that have no svårighet value (1 = only shown on "Svårt")
 var LEVEL_KEY = 'jordglobsquiz.niva.v1';
 var CONTINENT_FIELD = 'världsdel';
-var CONTINENT_ORDER = ['Europa', 'Afrika', 'Asien', 'Nordamerika', 'Sydamerika', 'Oceanien']; // menu order (phone, one column)
+var DEFAULT_CONTINENTS = ['Europa'];   // checked the first time; categories are listed alphabetically
+// Bars on a category card: one bar for each limit that the average chance of remembering has reached.
+// Never-seen items count as 0. An item last answered wrongly counts as at most RECALL_AFTER_LAPSE (0.5).
+var RECALL_BARS = [0.15, 0.55, 0.85];
 // Other cities than capitals (for the future). A city in platser.js can have  typ: 'stad'  (or any value other than CAPITAL_VALUE);
 // cities WITHOUT a typ field count as capitals, so the current data needs no changes. They are only played when the
 // "Andra städer" switch on the start page is on.
@@ -144,9 +147,13 @@ var COUNTRIES_SRC = 'ne_50m_admin_0_countries.json';
 var COUNTRY_ALIASES = {};
 // Extra categories next to the continents (country game only). Their items come from a GeoJSON file, one feature per item.
 var US_STATES_SRC = 'js/us_states.geojson';   // properties: iso_3166_2, name_sv, name_en (an optional 'svårighet' property overrides the levels below)
-var STATES_CATEGORY = 'USA:s stater';
-var OTHER_CATEGORIES = {   // shown under "Övrig", unchecked until the player ticks them
-  'USA:s stater': { one: 'stat', many: 'stater', question: 'Vilken delstat?', hint: 'USA' }
+var STATES_CATEGORY = 'USA:s delstater';
+var FI_REGIONS_SRC = 'js/fi_landskap.geojson';
+var FI_CATEGORY = 'Finlands landskap';
+var FI_ZOOM = 1.4;   // camera distance for a region (smaller = closer, at least MINZ)
+var OTHER_CATEGORIES = {
+  'Finlands landskap': { one: 'landskap', many: 'landskap', question: 'Vilket landskap?', hint: 'Finland' },   // shown under "Övrig", unchecked until the player ticks them
+  'USA:s delstater': { one: 'delstat', many: 'delstater', question: 'Vilken delstat?', hint: 'USA' }
 };
 var US_EASY = 'CA TX NY FL AK HI WA IL AZ NV CO MA PA GA MI OH LA OR UT NM'.split(' ');           // svårighet 0.2 (Lätt)
 var US_MEDIUM = 'NJ VA NC MN WI TN IN MO MD KY SC AL OK KS IA NE MT ID WY ND SD CT'.split(' ');   // 0.5 (Medel), the rest 0.9 (Svårt)
@@ -308,7 +315,7 @@ function smallRings(geom){
   if(geom && geom.type === 'Point') return [{ ctr: vec(geom.coordinates[1], geom.coordinates[0]), rad: 1.5*RING_MIN_DEG*R }];
   var polys = polygonsOf(geom),
       km2 = polys.reduce(function(sum, p){ return sum + ringArea(p[0]); }, 0)*111.32*111.32;
-  if(!polys.length || km2 > SMALL_COUNTRY_KM2) return [];
+  if(!polys.length || geom.noRings || km2 > SMALL_COUNTRY_KM2) return [];
   var groups = [];
   polys.forEach(function(p){
     var sum = new THREE.Vector3();
@@ -981,9 +988,49 @@ function loadStates(){
   }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
 }
 
+// ETRS-TM35FIN (EPSG:3067, metres) -> [longitude, latitude] in degrees
+function tm35ToLonLat(p){
+  if(Math.abs(p[0]) <= 180) return p;   // already in degrees
+  var a = 6378137, f = 1/298.257222101, k0 = 0.9996, e2 = f*(2 - f), ep2 = e2/(1 - e2),
+      e1 = (1 - Math.sqrt(1 - e2))/(1 + Math.sqrt(1 - e2)),
+      mu = p[1]/k0/(a*(1 - e2/4 - 3*e2*e2/64 - 5*e2*e2*e2/256)),
+      f1 = mu + (3*e1/2 - 27*Math.pow(e1,3)/32)*Math.sin(2*mu) + (21*e1*e1/16 - 55*Math.pow(e1,4)/32)*Math.sin(4*mu) +
+           (151*Math.pow(e1,3)/96)*Math.sin(6*mu),
+      s = Math.sin(f1), c = Math.cos(f1), t = Math.tan(f1), C = ep2*c*c, T = t*t,
+      N = a/Math.sqrt(1 - e2*s*s), M = a*(1 - e2)/Math.pow(1 - e2*s*s, 1.5), D = (p[0] - 500000)/(N*k0),
+      lat = f1 - (N*t/M)*(D*D/2 - (5 + 3*T + 10*C - 4*C*C - 9*ep2)*Math.pow(D,4)/24 +
+            (61 + 90*T + 298*C + 45*T*T - 252*ep2 - 3*C*C)*Math.pow(D,6)/720),
+      lon = (D - (1 + 2*T + C)*Math.pow(D,3)/6 + (5 - 2*C + 28*T - 3*C*C + 8*ep2 + 24*T*T)*Math.pow(D,5)/120)/c;
+  return [27 + lon/R, lat/R];
+}
+
+// Finnish regions: items like the US states, in the category FI_CATEGORY
+function loadRegions(){
+  var easy = ['01', '02', '06', '19', '21'], medium = ['04', '09', '12', '13', '15', '17', '18'];
+  fetch(FI_REGIONS_SRC).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(gj){
+    (gj.features || []).forEach(function(ft){
+      var p = ft.properties || {}, name = p.NAMESWE || p.NAMEFIN, code = String(p.NATCODE);
+      var polys = polygonsOf(ft.geometry).map(function(poly){
+        return poly.map(function(ring){ return ring.map(tm35ToLonLat); });
+      });
+      if(!name || !polys.length) return;
+      var geom = { type: 'MultiPolygon', coordinates: polys, noRings: true },
+          view = countryView(geom), key = 'landskap:' + code;
+      view.z = FI_ZOOM;
+      COUNTRY[key] = { geom: geom, view: view };
+      var it = { land: name, stad: '', typ: 'landskap', key: key, lat: view.lat, lon: view.lon };
+      it[CONTINENT_FIELD] = FI_CATEGORY;
+      it[DIFFICULTY_FIELD] = p[DIFFICULTY_FIELD] != null ? p[DIFFICULTY_FIELD] : easy.indexOf(code) >= 0 ? 0.2 : medium.indexOf(code) >= 0 ? 0.5 : 0.9;
+      STATE_LIST.push(it);
+    });
+  }).catch(function(e){
+    console.warn('Kunde inte ladda ' + fullUrl(FI_REGIONS_SRC) + ': ' + e);
+  }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
+}
+
 // The right answer plus CHOICES-1 neighbours, picked at random among the DISTRACTOR_POOL nearest countries
 function choicesFor(c){
-  var group = c.typ === 'stat' ? STATE_LIST : COUNTRY_LIST,   // states are mixed up with states, countries with countries
+  var group = c.typ === 'stat' || c.typ === 'landskap' ? STATE_LIST.filter(function(o){ return o.typ === c.typ; }) : COUNTRY_LIST,   // states are mixed up with states, countries with countries
       me = infoOf(c).view.ctr,
       near = group.filter(function(o){ return o.land !== c.land; })
         .map(function(o){ return { land: o.land, d: angleBetween(me, infoOf(o).view.ctr) }; })
@@ -1090,11 +1137,9 @@ function renderSeg(seg, list, attr, isOn){
 }
 function renderLevel(){
   renderSeg($('levelSeg'), LEVELS, 'data-l', function(i){ return i === level; });
-  $('levelDesc').textContent = isCountryGame() ? LEVELS[level].descLand : LEVELS[level].desc;
 }
 function renderType(){
   renderSeg($('typeSeg'), GAME_TYPES, 'data-t', function(i){ return GAME_TYPES[i].id === gameType; });
-  $('typeDesc').textContent = GAME_TYPES.filter(function(t){ return t.id === gameType; })[0].desc;
 }
 
 /* --- Spaced repetition, saved in localStorage --- */
@@ -1179,7 +1224,6 @@ function updateEntry(e, points, now){
 
 // points: 1 = correct, 0.5 = near miss, 0 = wrong
 function learn(c, points){
-  if(roundSnap) roundSnap.played.push(c);
   var k = cityKey(c), now = Date.now(), before = progress[k],
       oldStab = before ? before.stability : null,
       r = before ? recallProbability(before, now) : null;   // chance of remembering at the moment of the answer
@@ -1282,11 +1326,7 @@ function buildModes(){
     var k = c[CONTINENT_FIELD]; if(!k) return;
     (by[k] = by[k] || []).push(c);
   });
-  Object.keys(by).sort(function(a, b){
-    var i = CONTINENT_ORDER.indexOf(a), j = CONTINENT_ORDER.indexOf(b);
-    if(i < 0) i = 99; if(j < 0) j = 99;
-    return (i - j) || a.localeCompare(b, 'sv');
-  }).forEach(function(k){
+  Object.keys(by).sort(function(a, b){ return a.localeCompare(b, 'sv'); }).forEach(function(k){
     var pool = by[k].filter(inPlay);
     modes.push({
       id: k, label: isOtherCat(k) ? k : genitive(k) + (isCountryGame() ? ' länder' : othersActive() ? ' städer' : ' huvudstäder'),
@@ -1297,19 +1337,19 @@ function buildModes(){
   return modes;
 }
 
-/* --- Which continents are checked, saved in localStorage as the UNchecked ones (so new continents start checked) --- */
-var CONTINENTS_KEY = 'jordglobsquiz.varldsdelar.v1';
-var excluded = (function(){
+/* --- Which continents are checked, saved in localStorage --- */
+var CONTINENTS_KEY = 'jordglobsquiz.valdavarldsdelar.v1';
+var selected = (function(){
   try{ var v = JSON.parse(localStorage.getItem(CONTINENTS_KEY)); if(Array.isArray(v)) return v; }catch(e){}
-  return [];
+  return DEFAULT_CONTINENTS.slice();
 })();
 // "Övrig" categories (US states) start unchecked, so their checked ones are stored in their own list
 var EXTRAS_KEY = 'jordglobsquiz.ovrigt.v1';
 var extras = (function(){
-  try{ var v = JSON.parse(localStorage.getItem(EXTRAS_KEY)); if(Array.isArray(v)) return v; }catch(e){}
+  try{ var v = JSON.parse(localStorage.getItem(EXTRAS_KEY)); if(Array.isArray(v)) return v.map(function(x){ return x === 'USA:s stater' ? 'USA:s delstater' : x; }); }catch(e){}
   return [];
 })();
-function isChecked(id){ return isOtherCat(id) ? extras.indexOf(id) >= 0 : excluded.indexOf(id) < 0; }
+function isChecked(id){ return isOtherCat(id) ? extras.indexOf(id) >= 0 : selected.indexOf(id) >= 0; }
 
 function joinNames(a){ return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' och ' + a[a.length - 1]; }
 // The quiz: the checked continents that have something to play at this level
@@ -1330,30 +1370,8 @@ function buildQuiz(){
 }
 
 var MODES = [], QUIZ = null;
-// Change in menu mastery for every continent the last round(s) touched, and for the quiz selection:
-// { type, level, others, by: {id: {before, after}} }
-var roundSnap = null, lastDeltas = null;
-function takeDeltas(){
-  if(!roundSnap) return;
-  if(roundSnap.played.length){
-    var by = {};
-    MODES.forEach(function(m){
-      if(roundSnap.before[m.id] == null) return;
-      if(!m.pool.some(function(c){ return roundSnap.played.indexOf(c) >= 0; })) return;
-      by[m.id] = { before: roundSnap.before[m.id], after: r1(masteryInfo(m.pool).exact) };
-    });
-    lastDeltas = { type: roundSnap.type, level: roundSnap.level, others: roundSnap.others, by: by };
-  }
-  roundSnap = null;
-}
-function deltaFor(m){
-  var d = lastDeltas;
-  if(!d || d.type !== gameType || d.level !== level || d.others !== othersOn) return null;
-  return d.by[m.id];
-}
 
 function showMenu(){
-  takeDeltas();   // MODES and QUIZ still hold the categories the round was played with
   clearInterval(timerId); clearTimeout(advanceId);
   $('btn').hidden = false;
   $('tags').innerHTML = ''; document.body.classList.remove('country');
@@ -1375,23 +1393,29 @@ function unitOf(id, n){
   return o ? (n === 1 ? o.one : o.many) : isCountryGame() ? (n === 1 ? 'land' : 'länder') : (n === 1 ? 'stad' : 'städer');
 }
 function countText(n, id){ return n + ' ' + unitOf(id, n); }
-// "Minnesstyrka 33,4 % (+1,5)" (the change only right after a round, and only if there was one)
-function statusHtml(m, mi, started){
-  if(!m.pool.length) return esc(m.desc || '');
-  if(!started) return 'Inte påbörjad';
-  var dl = deltaFor(m), k = dl ? r1(dl.after - dl.before) : 0;
-  return esc(mi.gold ? '★ Minnesstyrka 100 %' : 'Minnesstyrka ' + fmt1(r1(mi.exact)) + ' %') +
-         (k ? ' <span class="m-delta ' + (k > 0 ? 'up' : 'down') + '">(' + (k > 0 ? '+' : '−') + fmt1(Math.abs(k)) + ')</span>' : '');
+// Average chance of remembering the items right now (0..1)
+function averageRecall(pool){
+  if(!pool.length) return 0;
+  var now = Date.now();
+  return pool.reduce(function(sum, c){ var e = entryOf(c); return sum + (e ? recallNow(e, now) : 0); }, 0) / pool.length;
+}
+function barsHtml(pool){
+  var avg = averageRecall(pool),
+      n = RECALL_BARS.filter(function(limit){ return avg >= limit; }).length,
+      label = 'Minns just nu: ' + n + ' av ' + RECALL_BARS.length + ' staplar';
+  return '<span class="m-bars" role="img" aria-label="' + label + '" title="' + label + '">' +
+    RECALL_BARS.map(function(limit, i){ return '<i' + (i < n ? ' class="on"' : '') + '></i>'; }).join('') + '</span>';
 }
 
-// A category (continent or "Övrig"): a checkbox card
+// A category (continent or "Övrig"): a compact checkbox card
 function continentHtml(m){
-  var n = m.pool.length, mi = masteryInfo(m.pool), started = m.pool.some(function(c){ return entryOf(c); });
-  return '<label class="m-card m-cont' + (mi.gold ? ' gold' : '') + (n ? '' : ' empty') + '">' +
+  var n = m.pool.length;
+  return '<label class="m-card m-cont' + (n ? '' : ' empty') + '">' +
            '<input type="checkbox" data-c="' + esc(m.id) + '"' + (isChecked(m.id) ? ' checked' : '') + (n ? '' : ' disabled') + '>' +
-           '<span class="m-head"><span class="m-name">' + esc(m.id) + '</span><span class="m-count">' + countText(n, m.id) + '</span></span>' +
            '<span class="m-check" aria-hidden="true"></span>' +
-           '<span class="m-status">' + statusHtml(m, mi, started) + '</span>' +
+           '<span class="m-head"><span class="m-name">' + esc(m.id) + '</span><span class="m-count">' + countText(n, m.id) + '</span>' +
+             (n ? '' : '<small class="m-status">' + esc(m.desc) + '</small>') + '</span>' +
+           barsHtml(m.pool) +
          '</label>';
 }
 
@@ -1407,7 +1431,50 @@ function quizHtml(q){
          '</button>';
 }
 
+/* --- Total mastery over all game types, levels and categories --- */
+// Per item: (chance of remembering, at least 0.5) x (stability on a log scale, full at MASTERY_TARGET_DAYS).
+// Never-seen items count as 0.
+function itemMastery(e, now){
+  if(!e) return 0;
+  var stability = clamp(Math.log(e.stability)/Math.log(MASTERY_TARGET_DAYS), 0, 1);
+  return Math.max(0.5, recallNow(e, now)) * stability;
+}
+// Total progress in percent (one decimal), or null while the data is still loading
+var totalBefore = null;
+function totalMastery(){
+  if(countriesState === 'loading' || statesState === 'loading') return null;
+  var now = Date.now(),
+      keys = COUNTRY_LIST.map(function(c){ return 'land:' + c.land; })
+        .concat(CITIES.filter(function(c){ return SHOW_OTHERS_SWITCH || isCapital(c); }).map(function(c){ return c.stad + '|' + c.land; }))
+        .concat(STATE_LIST.map(function(c){ return c.key; }));
+  if(!keys.length) return null;
+  var sum = keys.reduce(function(total, k){ return total + itemMastery(progress[k], now); }, 0);
+  return Math.floor(sum/keys.length*1000)/10;
+}
+function oneDecimal(x){ return x.toLocaleString('sv', { minimumFractionDigits:1, maximumFractionDigits:1 }); }
+function renderMastery(){
+  var pct = totalMastery(); if(pct === null) return;
+  $('masteryPct').textContent = oneDecimal(pct) + ' %';
+  $('masteryFill').style.width = pct + '%';
+  $('masteryBar').setAttribute('aria-valuenow', pct);
+}
+// Results screen: the bar grows from the value before the round, with the change in parentheses
+function renderEndMastery(){
+  var pct = totalMastery();
+  $('endMastery').style.display = pct === null ? 'none' : '';
+  if(pct === null) return;
+  var before = totalBefore === null ? pct : totalBefore,
+      d = Math.round((pct - before)*10)/10, fill = $('endFill');
+  $('endPct').innerHTML = oneDecimal(pct) + ' % <span class="d ' + (d > 0 ? 'up' : d < 0 ? 'down' : '') + '">(' +
+    (d > 0 ? '+' : d < 0 ? '−' : '±') + oneDecimal(Math.abs(d)) + ')</span>';
+  $('endBar').setAttribute('aria-valuenow', pct);
+  fill.style.transition = 'none'; fill.style.width = before + '%';
+  void fill.offsetWidth;   // apply the start width before animating
+  fill.style.transition = ''; fill.style.width = pct + '%';
+}
+
 function renderMenu(){
+  renderMastery();
   renderType();
   renderLevel();
   renderOthers();
@@ -1448,9 +1515,9 @@ $('groups').addEventListener('change', function(e){
     if(e.target.checked) extras.push(id);
     try{ localStorage.setItem(EXTRAS_KEY, JSON.stringify(extras)); }catch(err){}
   } else {
-    excluded = excluded.filter(function(x){ return x !== id; });
-    if(!e.target.checked) excluded.push(id);
-    try{ localStorage.setItem(CONTINENTS_KEY, JSON.stringify(excluded)); }catch(err){}
+    selected = selected.filter(function(x){ return x !== id; });
+    if(e.target.checked) selected.push(id);
+    try{ localStorage.setItem(CONTINENTS_KEY, JSON.stringify(selected)); }catch(err){}
   }
   renderMenu();
   var again = $('groups').querySelector('input[data-c="' + id.replace(/"/g, '\\"') + '"]');
@@ -1500,12 +1567,7 @@ function startGame(mode){
   if(!mode.pool.length) return;
   clearTimeout(advanceId);
   currentMode = mode;
-  // Mastery of every menu category before playing, for the "(+5)" on the menu afterwards. Taken when leaving
-  // the menu, so several rounds in a row ("Spela igen") add up until the player is back in the menu.
-  if(!roundSnap){
-    roundSnap = { type: gameType, level: level, others: othersOn, before: {}, played: [] };
-    MODES.forEach(function(m){ roundSnap.before[m.id] = r1(masteryInfo(m.pool).exact); });
-  }
+  totalBefore = totalMastery();
   masteryBefore = masteryInfo(mode.pool);   // for the "how much did it improve" figure on the results screen
   roundRecall = [];   // chance of remembering each item at the moment it was answered (null = new)
   order = pickWeighted(mode.pool, mode.rounds);
@@ -1613,8 +1675,8 @@ function setupInfo(show){
   box.hidden = !show;
   // the pulsing exclamation mark restarts every time, because the content is rebuilt
   if(show) box.innerHTML = '<span class="info-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg></span>' +
-    '<span>Du kan <b>dessa</b> ' + (!isCountryGame() ? 'städer' : currentMode.pool.every(function(c){ return c.typ === 'stat'; }) ? 'stater' : 'länder') + ' bra <b>just nu</b>, ' +
-    'och därför ökar minnesstyrkan långsamt. Kom tillbaka senare eller en annan dag så får de en större boost.</span>';
+    '<span>Du kan dessa ' + (!isCountryGame() ? 'städer' : currentMode.pool.every(function(c){ return c.typ === 'landskap'; }) ? 'landskap' : currentMode.pool.every(function(c){ return c.typ === 'stat'; }) ? 'delstater' : 'länder') + ' bra <b>just nu</b>, ' +
+    'och därför ökar behärskningen långsamt. Kom tillbaka en annan dag så får de en större boost.</span>';
 }
 
 function finish(){
@@ -1628,21 +1690,19 @@ function finish(){
   $('rScoreLabel').textContent = country ? 'rätt svar' : 'inom ' + CORRECT_KM + ' km';
   $('rTime').textContent = clock(Date.now() - t0);
   var after = masteryInfo(currentMode.pool);
-  var gn = $('rGold'); gn.style.display = (after.gold && !masteryBefore.gold) ? 'block' : 'none';
-  gn.textContent = '★ Full minnesstyrka: ' + currentMode.label + '!';
   // The note: only when every answer was right and every item was already well known when it was answered
   setupInfo(!after.gold && allRight && roundRecall.length > 0 &&
             roundRecall.every(function(r){ return r !== null && r >= SATURATED_RECALL; }));
   $('rH1').textContent = country ? 'Land' : 'Plats';
-  $('rH2').textContent = 'Avstånd'; $('rH2').hidden = country;   // countries have no distance column
-  $('rH3').textContent = 'Minnesstyrka';
+  $('rH2').textContent = country ? 'Svar' : 'Avstånd'; $('rH2').hidden = false;
+  $('rH3').hidden = true;
   $('rRows').innerHTML = results.map(function(r){
-    var cls = r.ok ? 'ok' : 'no', p0 = Math.round(r.m0*100), p1 = Math.round(r.m1*100), d = p1 - p0;
-    return '<tr><td class="' + cls + '">' + esc(r.name) + '</td>' +
-      (country ? '' : '<td class="n ' + cls + '">' + fmt(r.km) + ' km</td>') +
-      '<td class="n">' + p1 + ' % <span class="d ' + (d > 0 ? 'up' : d < 0 ? 'down' : '') + '">(' + (d > 0 ? '+' : d < 0 ? '−' : '±') + Math.abs(d) + ')</span></td></tr>';
+    var cls = r.ok ? 'ok' : 'no',
+        value = country ? '<span role="img" aria-label="' + (r.ok ? 'Rätt' : 'Fel') + '">' + (r.ok ? '✓' : '✗') + '</span>' : fmt(r.km) + ' km';
+    return '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n ' + cls + '">' + value + '</td></tr>';
   }).join('');
   $('end').classList.add('on'); document.body.classList.add('ov');
+  renderEndMastery();
 }
 
 $('btn').addEventListener('click', function(){
@@ -1691,6 +1751,7 @@ function boot(){
     renderSun();
     showMenu();
     loadStates();
+    loadRegions();
     loadCountries();   // in the background; the menu is redrawn when the countries are ready
   }catch(e){
     fail('Kunde inte starta', (e && e.message) ? e.message : String(e));
