@@ -52,8 +52,7 @@ var ZERO_KM   = 4000;        // distance at which a round's accuracy reaches 0%
 // Per-round accuracy = 100% at 0 km, falling linearly to 0% at ZERO_KM.
 
 // Menu / game length
-var QUICK_ROUNDS = 10;       // cities in "Hela världen"
-var CATEGORY_ROUNDS = 10;    // cities per round in a continent game. Set to 0 to play ALL cities of the continent.
+var QUICK_ROUNDS = 10;       // questions per round
 
 // Spaced repetition (same model as the English app)
 // Each city has a "stability": the number of days until the chance of remembering it has dropped to 50 %.
@@ -62,8 +61,8 @@ var STORE_KEY = 'jordglobsquiz.framsteg.v2';   // new key: the data has a differ
 var MS_PER_DAY = 86400000;
 var MIN_STABILITY = 1;       // days, floor after a wrong answer
 var MAX_STABILITY = 365;     // days, cap
-var LAPSE_FACTOR = 0.4;      // a wrong answer multiplies stability by this
-var GAIN = 2.5;              // largest stability increase for a correct answer (placing a pin = production)
+var LAPSE_FACTOR = 0.5;      // a wrong answer multiplies stability by this
+var GAIN = 3.0;              // largest stability increase for a correct answer (placing a pin = production)
 var ALMOST_GAIN = 1.2;       // increase for a near miss
 var MIN_GAIN = 0.10;         // a correct answer always raises stability by at least this fraction (10 %), even if the city was
                              // answered a moment ago (recall 100 %), so that cramming is not completely pointless
@@ -146,10 +145,6 @@ var GAME_TYPE_KEY = 'jordglobsquiz.spellage.v1';
 // matched are listed in the console; add them here as  'name in platser.js': 'name in the GeoJSON'.
 var COUNTRIES_SRC = 'ne_50m_admin_0_countries.json';
 var COUNTRY_ALIASES = {};
-// Flags on the menu dots (circle-flags, one SVG per lower-case ISO 3166 code, e.g. assets/circle-flags/se.svg).
-// The code comes from the GeoJSON (ISO_A2_EH, else ISO_A2); a row in platser.js can also set it with  iso: 'tv'.
-var FLAG_DIR = 'assets/circle-flags/';
-var ISO_FALLBACK = { 'Tuvalu':'tv', 'Kosovo':'xk', 'Frankrike':'fr', 'Norge':'no' };   // older Natural Earth files have -99 for some of these
 var CHOICES = 3;             // alternatives per question
 var CHOICES_DELAY = 300;     // ms after the camera has landed before the alternatives appear (they are hidden during the flight)
 var DISTRACTOR_POOL = 8;     // the wrong alternatives are drawn from this many nearest countries (nearby = harder)
@@ -167,7 +162,7 @@ var COUNTRY_ZOOM_OUT = 1.65;  // how much room around a country (1 = the country
 var HIGHLIGHT_RES = 4096;    // width of the highlight texture in pixels (height is half)
 var HIGHLIGHT_COLOR = '#8cff9e';   // light green (also used for the arrow that points back to the country)
 var HIGHLIGHT_STR = 0.3;     // strength of the colour fill inside the country (0 = border only)
-var DIM_OUTSIDE = 0.8;       // brightness of everything outside the country while it is shown (1 = no dimming)
+var DIM_OUTSIDE = 1.0;       // brightness of everything outside the country while it is shown (1 = no dimming)
 
 var BORDER_R = 1.0015;       // border height above the surface (1 = surface)
 var MATCH_KM = 60;           // a capital that lies just outside every country shape (coast, small islands) is matched to the nearest shape within this distance
@@ -895,16 +890,6 @@ function countryView(geom){
   return { lat: ll.lat, lon: ll.lon, z: clamp(fitZ(th*COUNTRY_ZOOM_OUT), COUNTRY_MIN_Z, DEFZ), ctr: ctr, north: vec(north[1], north[0]) };
 }
 
-function isoOf(ft, c){
-  if(c.iso) return String(c.iso).toLowerCase();
-  var p = (ft && ft.properties) || {}, keys = ['ISO_A2_EH', 'ISO_A2'];
-  for(var i = 0; i < keys.length; i++){
-    var v = p[keys[i]] != null ? p[keys[i]] : p[keys[i].toLowerCase()];
-    if(/^[A-Za-z]{2}$/.test(v || '')) return v.toLowerCase();
-  }
-  return ISO_FALLBACK[c.land] || null;
-}
-
 function loadCountries(){
   var norm = function(s){ return String(s == null ? '' : s).trim().toLowerCase(); };
   fetch(COUNTRIES_SRC).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(gj){
@@ -920,7 +905,7 @@ function loadCountries(){
     CITIES.forEach(function(c){ if(isCapital(c) && !seen[c.land]){ seen[c.land] = 1; capitals.push(c); } });
     function claim(c, ft){
       used.push(ft);
-      COUNTRY[c.land] = { geom: ft.geometry, view: countryView(ft.geometry), iso: isoOf(ft, c) };
+      COUNTRY[c.land] = { geom: ft.geometry, view: countryView(ft.geometry) };
     }
     // 1. By name
     capitals.forEach(function(c){
@@ -952,7 +937,7 @@ function loadCountries(){
         var pr = best.properties || {};
         byCoord.push(c.land + ' → ' + (pr.NAME_SV || pr.name_sv || pr.NAME || pr.name || '?'));
       } else {   // not in the file at all (e.g. Tuvalu in the 50m data): a ring around the capital instead
-        COUNTRY[c.land] = { geom: { type: 'Point', coordinates: [c.lon, c.lat] }, iso: isoOf(null, c) };
+        COUNTRY[c.land] = { geom: { type: 'Point', coordinates: [c.lon, c.lat] } };
         COUNTRY[c.land].view = countryView(COUNTRY[c.land].geom);
         missing.push(c.land);
       }
@@ -1064,7 +1049,7 @@ function renderOthers(){
   $('menuLead').textContent = isCountryGame() ? 'Lär dig känna igen världens länder, tio länder per omgång.'
                             : othersActive() ? 'Lär dig var världens städer ligger, tio städer per omgång.'
                                              : 'Lär dig världens huvudstäder, tio städer per omgång.';
-  $('modesTitle').textContent = isCountryGame() ? 'Länder per världsdel' : othersActive() ? 'Städer per världsdel' : 'Huvudstäder per världsdel';
+  $('modesTitle').textContent = 'Världsdelar';
 }
 function renderSeg(seg, list, attr, isOn){
   if(!seg.children.length){   // built once, so the clicked button keeps focus when the menu is redrawn
@@ -1170,7 +1155,9 @@ function learn(c, points){
       oldStab = before ? before.stability : null,
       r = before ? recallProbability(before, now) : null;   // chance of remembering at the moment of the answer
   roundRecall.push(before ? recallNow(before, now) : null);   // recallNow: a city answered wrongly last time is not "known"
-  progress[k] = updateEntry(before, points, now);            // note: updates the old entry in place
+  var m0 = cityMastery(before, now);                         // before the update (it changes the old entry in place)
+  progress[k] = updateEntry(before, points, now);
+  var m1 = cityMastery(progress[k], now);
   saveProgress();
   if(LOG_SPACING){
     var nf = function(x){ return x.toLocaleString('sv', { maximumFractionDigits:2 }); }, st = progress[k].stability;
@@ -1182,6 +1169,7 @@ function learn(c, points){
         (oldStab === null ? ' (ny)' : ' (×' + nf(st/oldStab) + ')')
     ].join(' · '));
   }
+  return { before: m0, after: m1 };   // mastery of this item, 0..1, for the results table
 }
 
 function seenToday(e, now){ return new Date(e.lastSeen).toDateString() === new Date(now).toDateString(); }
@@ -1253,18 +1241,14 @@ function viewFor(list){
   return { lat: ll.lat, lon: ll.lon, z: Math.min(fitZ(th), DEFZ) };
 }
 
+// One mode per continent (the checkboxes). The game itself is played on QUIZ: all checked continents together.
 function buildModes(){
-  var src = items(), all = src.filter(inPlay), nAll = all.length,
+  var src = items(),
       empty = isCountryGame() && countriesState === 'loading' ? 'Laddar länder…'
             : isCountryGame() && countriesState === 'error' ? 'Kunde inte ladda ' + COUNTRIES_SRC
             : 'Inga städer med de här inställningarna';
-  var modes = [{
-    id: 'quick', quick: true, label: 'Hela världen',
-    desc: nAll ? '' : empty,   // the count is shown on the right, so no description is needed
-    pool: all, rounds: QUICK_ROUNDS
-  }];
   // Group ALL items by continent first, so every continent stays in the menu even if the level leaves it empty
-  var by = {};
+  var by = {}, modes = [];
   src.forEach(function(c){
     var k = c[CONTINENT_FIELD]; if(!k) return;
     (by[k] = by[k] || []).push(c);
@@ -1274,20 +1258,41 @@ function buildModes(){
     if(i < 0) i = 99; if(j < 0) j = 99;
     return (i - j) || a.localeCompare(b, 'sv');
   }).forEach(function(k){
-    var pool = by[k].filter(inPlay), n = pool.length,
-        r = CATEGORY_ROUNDS ? Math.min(CATEGORY_ROUNDS, n) : n;
+    var pool = by[k].filter(inPlay);
     modes.push({
       id: k, label: genitive(k) + (isCountryGame() ? ' länder' : othersActive() ? ' städer' : ' huvudstäder'),
-      desc: n ? '' : empty,
-      pool: pool, rounds: r,
+      desc: pool.length ? '' : empty, pool: pool, all: by[k],
       view: viewFor(by[k])   // uses all cities of the continent, so it stays the same on every level
     });
   });
   return modes;
 }
 
-var MODES = [];
-// Change in menu mastery for every category the last round(s) touched: { type, level, others, by: {id: {before, after}}, fresh }
+/* --- Which continents are checked, saved in localStorage as the UNchecked ones (so new continents start checked) --- */
+var CONTINENTS_KEY = 'jordglobsquiz.varldsdelar.v1';
+var excluded = (function(){
+  try{ var v = JSON.parse(localStorage.getItem(CONTINENTS_KEY)); if(Array.isArray(v)) return v; }catch(e){}
+  return [];
+})();
+function isChecked(id){ return excluded.indexOf(id) < 0; }
+
+function joinNames(a){ return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' och ' + a[a.length - 1]; }
+// The quiz: the checked continents that have something to play at this level
+function buildQuiz(){
+  var sel = MODES.filter(function(m){ return isChecked(m.id) && m.pool.length; }),
+      pool = [].concat.apply([], sel.map(function(m){ return m.pool; })),
+      all = MODES.length && sel.length === MODES.filter(function(m){ return m.pool.length; }).length;
+  return {
+    id: 'quiz', quiz: true, key: sel.map(function(m){ return m.id; }).join('|'),
+    label: sel.length === 1 ? sel[0].label : all ? 'Hela världen' : joinNames(sel.map(function(m){ return m.id; })),
+    pool: pool, rounds: Math.min(QUICK_ROUNDS, pool.length),
+    view: sel.length === 1 ? sel[0].view : viewFor([].concat.apply([], sel.map(function(m){ return m.all; })))
+  };
+}
+
+var MODES = [], QUIZ = null;
+// Change in menu mastery for every continent the last round(s) touched, and for the quiz selection:
+// { type, level, others, by: {id: {before, after}} }
 var roundSnap = null, lastDeltas = null;
 function takeDeltas(){
   if(!roundSnap) return;
@@ -1298,18 +1303,19 @@ function takeDeltas(){
       if(!m.pool.some(function(c){ return roundSnap.played.indexOf(c) >= 0; })) return;
       by[m.id] = { before: roundSnap.before[m.id], after: r1(masteryInfo(m.pool).exact) };
     });
-    lastDeltas = { type: roundSnap.type, level: roundSnap.level, others: roundSnap.others, by: by, fresh: true };
+    lastDeltas = { type: roundSnap.type, level: roundSnap.level, others: roundSnap.others, by: by };
   }
   roundSnap = null;
 }
 function deltaFor(m){
   var d = lastDeltas;
-  return d && d.type === gameType && d.level === level && d.others === othersOn ? d.by[m.id] : null;
+  if(!d || d.type !== gameType || d.level !== level || d.others !== othersOn) return null;
+  return d.by[m.id];
 }
 
 function showMenu(){
   hideDotTip();
-  takeDeltas();   // MODES still holds the categories the round was played with
+  takeDeltas();   // MODES and QUIZ still hold the categories the round was played with
   clearInterval(timerId); clearTimeout(advanceId);
   $('btn').hidden = false;
   $('tags').innerHTML = ''; document.body.classList.remove('country');
@@ -1323,46 +1329,46 @@ function showMenu(){
   if(G){ G.highlight(null); G.pinOff = false; }
   renderMenu();   // refresh mastery after every game
   $('menu').classList.add('on'); document.body.classList.add('ov');
-  var first = $('menu').querySelector('button.m-card:not(:disabled)'); if(first) first.focus();
+  var start = $('startQuiz'); if(start && !start.disabled) start.focus();
 }
 
-// One card (a button). "Hela världen" gets a progress bar, continents get one dot per city (filled by that city's mastery).
-function cardHtml(m, i){
-  var n = m.pool.length, mi = masteryInfo(m.pool),
-      started = m.pool.some(function(c){ return entryOf(c); }),
-      name = m.quick ? m.label : m.id,   // continents: the heading above the list already says "Huvudstäder per världsdel"
-      count = n + (isCountryGame() ? (n === 1 ? ' land' : ' länder') : (n === 1 ? ' stad' : ' städer')),
-      status = !n ? (m.desc || '') : !started ? 'Inte påbörjad' : mi.gold ? '★ Minnesstyrka 100 %' : 'Minnesstyrka ' + fmt1(r1(mi.exact)) + ' %',
-      visual = '', dl = n && started ? deltaFor(m) : null, dHtml = '';
-  var k = dl ? r1(dl.after - dl.before) : 0;   // difference of the shown (one-decimal) values, as on the results screen
-  if(k){                                        // no change: nothing shown
-    dHtml = ' <span class="m-delta ' + (k > 0 ? 'up' : 'down') + '">(' + (k > 0 ? '+' : '−') + fmt1(Math.abs(k)) + ')</span>';
-  }
-  if(n && m.quick){
-    // right after a round the bar starts at the old value and grows to the new one (see renderMenu)
-    var grow = dl && lastDeltas.fresh && k !== 0;
-    visual = '<span class="m-bar" style="--p:' + (grow ? dl.before : started ? r1(mi.exact) : 0) + '%"' +
-             (grow ? ' data-to="' + r1(mi.exact) + '"' : '') + '></span>';
-  } else if(n){
-    visual = '<span class="m-dots">' + m.pool
-      .map(function(c){
-        var e = entryOf(c);
-        var info = COUNTRY[c.land];
-        return { p: Math.round(cityMastery(e)*100), seen: !!e, iso: info && info.iso,
-                 name: isCountryGame() ? c.land : c.stad + ', ' + c.land };
-      })
-      .sort(function(a, b){ return a.name.localeCompare(b.name, 'sv'); })   // alphabetical: easy to find a country
-      .map(function(d){
-        // with a flag: the flag shows through from the bottom as mastery grows; without one: the plain dot as before
-        return '<i' + (d.iso ? ' class="flag"' : '') + ' style="--p:' + d.p + '%' +
-               (d.iso ? ';--f:url(' + FLAG_DIR + d.iso + '.svg)' : '') + '" data-tip="' + esc(d.name + ': ' + (d.seen ? d.p + ' %' : 'inte påbörjad')) + '"></i>';
-      }).join('') + '</span>';
-  }
-  return '<button type="button" class="m-card' + (m.quick ? ' m-world' : '') + (mi.gold ? ' gold' : '') + '" data-i="' + i + '"' + (n ? '' : ' disabled') +
-           (m.quick ? '' : ' style="--map-order:' + (CONTINENT_MAP_ORDER.indexOf(m.id) + 1 || 99) + '"') + '>' +
-           '<span class="m-head"><span class="m-name">' + esc(name) + '</span><span class="m-count">' + count + '</span></span>' +
+function countText(n){ return n + (isCountryGame() ? (n === 1 ? ' land' : ' länder') : (n === 1 ? ' stad' : ' städer')); }
+// "Minnesstyrka 33,4 % (+1,5)" (the change only right after a round, and only if there was one)
+function statusHtml(m, mi, started){
+  if(!m.pool.length) return esc(m.desc || '');
+  if(!started) return 'Inte påbörjad';
+  var dl = deltaFor(m), k = dl ? r1(dl.after - dl.before) : 0;
+  return esc(mi.gold ? '★ Minnesstyrka 100 %' : 'Minnesstyrka ' + fmt1(r1(mi.exact)) + ' %') +
+         (k ? ' <span class="m-delta ' + (k > 0 ? 'up' : 'down') + '">(' + (k > 0 ? '+' : '−') + fmt1(Math.abs(k)) + ')</span>' : '');
+}
+
+// A continent: a checkbox card with one flag (or dot) per country / city
+function continentHtml(m){
+  var n = m.pool.length, mi = masteryInfo(m.pool), started = m.pool.some(function(c){ return entryOf(c); }),
+      dots = !n ? '' : '<span class="m-dots">' + m.pool
+        .map(function(c){
+          var e = entryOf(c);
+          return { p: Math.round(cityMastery(e)*100), seen: !!e, name: isCountryGame() ? c.land : c.stad + ', ' + c.land };
+        })
+        .sort(function(a, b){ return b.p - a.p; })   // fullest dots first, so the row reads like a progress bar
+        .map(function(d){
+          return '<i style="--p:' + d.p + '%" data-tip="' + esc(d.name + ': ' + (d.seen ? d.p + ' %' : 'inte påbörjad')) + '"></i>';
+        }).join('') + '</span>';
+  return '<label class="m-card m-cont' + (mi.gold ? ' gold' : '') + (n ? '' : ' empty') + '" style="--map-order:' + (CONTINENT_MAP_ORDER.indexOf(m.id) + 1 || 99) + '">' +
+           '<input type="checkbox" data-c="' + esc(m.id) + '"' + (isChecked(m.id) ? ' checked' : '') + (n ? '' : ' disabled') + '>' +
+           '<span class="m-head"><span class="m-name">' + esc(m.id) + '</span><span class="m-count">' + countText(n) + '</span></span>' +
+           '<span class="m-check" aria-hidden="true"></span>' +
+           '<span class="m-status">' + statusHtml(m, mi, started) + '</span>' + dots +
+         '</label>';
+}
+
+// The start button for the checked continents
+function quizHtml(q){
+  var n = q.pool.length, sub = !n ? 'Välj minst en världsdel' : q.label + ' · ' + countText(n);
+  return '<button type="button" id="startQuiz" class="m-card m-world"' + (n ? '' : ' disabled') + '>' +
+           '<span class="m-head"><span class="m-name">Starta quiz</span></span>' +
            '<span class="m-play" aria-hidden="true">▶</span>' +
-           '<span class="m-status">' + esc(status) + dHtml + '</span>' + visual +
+           '<span class="m-status"><span class="m-sel">' + esc(sub) + '</span></span>' +
          '</button>';
 }
 
@@ -1371,17 +1377,9 @@ function renderMenu(){
   renderLevel();
   renderOthers();
   MODES = buildModes();
-  var world = '', list = '';
-  MODES.forEach(function(m, i){
-    if(m.quick) world += cardHtml(m, i); else list += cardHtml(m, i);
-  });
-  $('worldCard').innerHTML = world;
-  $('modes').innerHTML = list;
-  var bar = $('worldCard').querySelector('.m-bar[data-to]');
-  if(bar){   // two frames: the first paints the old value, the second starts the transition to the new one
-    requestAnimationFrame(function(){ requestAnimationFrame(function(){ bar.style.setProperty('--p', bar.getAttribute('data-to') + '%'); }); });
-  }
-  if(lastDeltas) lastDeltas.fresh = false;   // animate once; switching level and back shows the numbers without replaying it
+  QUIZ = buildQuiz();
+  $('modes').innerHTML = MODES.map(continentHtml).join('');
+  $('worldCard').innerHTML = quizHtml(QUIZ);
 }
 
 $('typeSeg').addEventListener('click', function(e){
@@ -1404,7 +1402,18 @@ $('othersToggle').addEventListener('change', function(){
   renderMenu();
 });
 
-// Hovering a dot with the mouse shows that country's or city's mastery (not on touch: a tap starts the game)
+// A continent checkbox: save, redraw, and give the focus back to the same checkbox (the cards are rebuilt)
+$('modes').addEventListener('change', function(e){
+  var id = e.target.getAttribute && e.target.getAttribute('data-c'); if(id == null) return;
+  excluded = excluded.filter(function(x){ return x !== id; });
+  if(!e.target.checked) excluded.push(id);
+  try{ localStorage.setItem(CONTINENTS_KEY, JSON.stringify(excluded)); }catch(err){}
+  renderMenu();
+  var again = $('modes').querySelector('input[data-c="' + id.replace(/"/g, '\\"') + '"]');
+  if(again) again.focus({ preventScroll: true });
+});
+
+// Hovering a dot with the mouse shows that country's or city's mastery
 function hideDotTip(){ $('dotTip').hidden = true; }
 $('menu').addEventListener('pointerover', function(e){
   var d = e.pointerType === 'mouse' && e.target.closest('.m-dots i[data-tip]'), tip = $('dotTip');
@@ -1419,9 +1428,9 @@ $('menu').addEventListener('pointerleave', hideDotTip);
 $('menu').addEventListener('scroll', hideDotTip);
 
 $('menu').addEventListener('click', function(e){
-  var b = e.target.closest('button.m-card'); if(!b || b.disabled) return;
+  var b = e.target.closest('#startQuiz'); if(!b || b.disabled) return;
   hideDotTip();
-  startGame(MODES[+b.getAttribute('data-i')]);
+  startGame(QUIZ);
 });
 
 /* --- Game --- */
@@ -1489,8 +1498,8 @@ function startGame(mode){
 
 function check(){
   var c = order[idx], g = G.guess, d = hav(g.lat, g.lon, c.lat, c.lon), acc = accuracy(d), ok = d < CORRECT_KM;
-  results.push({ name:c.stad, km:d, acc:acc, ok:ok });
-  learn(c, pointsFor(d));
+  var m = learn(c, pointsFor(d));
+  results.push({ name:c.stad, km:d, acc:acc, ok:ok, m0:m.before, m1:m.after });
   play(ok ? 'correct' : 'wrong');
   G.reveal(c);
   $('msg').innerHTML = '<b>' + fmt(d) + ' km ifrån</b><br>' + (ok ? 'Rätt!' : 'Inte inom ' + CORRECT_KM + ' km') +
@@ -1503,8 +1512,8 @@ function answerCountry(pick){
   if(G.locked) return;
   var c = order[idx], ok = pick === c.land;
   G.locked = true;
-  results.push({ name:c.land, pick:pick, acc: ok ? 100 : 0, ok:ok });
-  learn(c, ok ? 1 : 0);
+  var m = learn(c, ok ? 1 : 0);
+  results.push({ name:c.land, pick:pick, acc: ok ? 100 : 0, ok:ok, m0:m.before, m1:m.after });
   play(ok ? 'correct' : 'wrong');
   Array.prototype.forEach.call($('choices').children, function(b){
     var n = b.getAttribute('data-n');
@@ -1589,27 +1598,20 @@ function finish(){
   $('rScore').textContent = right + ' / ' + results.length;
   $('rScoreLabel').textContent = country ? 'rätt svar' : 'inom ' + CORRECT_KM + ' km';
   $('rTime').textContent = clock(Date.now() - t0);
-  // Round the two values to one decimal FIRST and take the difference of the rounded values, so the change
-  // always matches the numbers shown next to it (59,3 → 59,5 gives +0,2, never +0,1)
-  var after = masteryInfo(currentMode.pool), el = $('rMast'),
-      m0 = Math.round(masteryBefore.exact*10)/10, m1 = Math.round(after.exact*10)/10,
-      dm = Math.round((m1 - m0)*10)/10;
-  el.textContent = (dm > 0 ? '+' : dm < 0 ? '−' : '±') + fmt1(Math.abs(dm)) + ' %';
-  el.className = dm > 0 ? 'ok' : dm < 0 ? 'no' : '';
+  var after = masteryInfo(currentMode.pool);
   var gn = $('rGold'); gn.style.display = (after.gold && !masteryBefore.gold) ? 'block' : 'none';
   gn.textContent = '★ Full minnesstyrka: ' + currentMode.label + '!';
-  // Info icon after the gain, only when every city in the pool was already saturated when the round started
-  // (so the small gain is explained by the pool, not by the round itself)
+  // The note: only when every answer was right and every item was already well known when it was answered
   setupInfo(!after.gold && allRight && roundRecall.length > 0 &&
-                 roundRecall.every(function(r){ return r !== null && r >= SATURATED_RECALL; }));
+            roundRecall.every(function(r){ return r !== null && r >= SATURATED_RECALL; }));
   $('rH1').textContent = country ? 'Land' : 'Plats';
-  $('rH2').textContent = 'Avstånd'; $('rH2').hidden = country;
-  $('rH3').textContent = ''; $('rH3').hidden = !country;
+  $('rH2').textContent = country ? '' : 'Avstånd';
+  $('rH3').textContent = 'Minnesstyrka';
   $('rRows').innerHTML = results.map(function(r){
-    var cls = r.ok ? 'ok' : 'no';
-    return country
-      ? '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n ' + cls + '">' + (r.ok ? '✓' : '✗') + '</td></tr>'
-      : '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n">' + fmt(r.km) + ' km</td></tr>';
+    var cls = r.ok ? 'ok' : 'no', p0 = Math.round(r.m0*100), p1 = Math.round(r.m1*100), d = p1 - p0;
+    return '<tr><td class="' + cls + '">' + esc(r.name) + '</td>' +
+      '<td class="n ' + cls + '">' + (country ? (r.ok ? '✓' : '✗') : fmt(r.km) + ' km') + '</td>' +
+      '<td class="n">' + p1 + ' % <span class="d ' + (d > 0 ? 'up' : d < 0 ? 'down' : '') + '">(' + (d > 0 ? '+' : d < 0 ? '−' : '±') + Math.abs(d) + ')</span></td></tr>';
   }).join('');
   $('end').classList.add('on'); document.body.classList.add('ov');
 }
