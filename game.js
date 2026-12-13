@@ -3,7 +3,7 @@
 
 /* ---------- 1. SETTINGS ---------- */
 var R = Math.PI / 180;
-var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 2, MARKER = 0.8;
+var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 1.5, MARKER = 0.8;
 // Day / night shading and sun glow
 var NIGHT    = 0.20;          // night-side brightness (1 = no shading)
 var SUN_LON  = null;         // null = real UTC time of day; or fixed longitude, e.g. 0
@@ -171,7 +171,7 @@ var FLY_ARC_FROM = 0.08, FLY_ARC_FULL = 0.45;   // radians (~500 and ~2900 km): 
                              // Short hops then only zoom as much as the next country's size needs.
 var COUNTRY_MIN_Z = 2.05;     // closest zoom for a country question (small countries keep their surroundings)
 var COUNTRY_ZOOM_OUT = 1.65;  // how much room around a country (1 = the country fills the view, higher = more surroundings)
-var HIGHLIGHT_RES = 4096;    // width of the highlight texture in pixels (height is half)
+var HIGHLIGHT_RES = 2048;    // width of the highlight texture in pixels (height is half)
 var HIGHLIGHT_COLOR = '#8cff9e';   // light green (also used for the arrow that points back to the country)
 var HIGHLIGHT_STR = 0.3;     // strength of the colour fill inside the country (0 = border only)
 var DIM_OUTSIDE = 0.8;       // brightness of everything outside the country while it is shown (1 = no dimming)
@@ -726,7 +726,7 @@ function createGlobe(host, onPlace){
   function loadTex(i){
     i = i || 0; var list = textureList();
     new THREE.TextureLoader().load(list[i], function(t){
-      t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+      t.generateMipmaps = true; t.minFilter = THREE.LinearFilter;
       t.anisotropy = ren.capabilities.getMaxAnisotropy();
       mat.map = t; mat.needsUpdate = true;
       var max = ren.capabilities.maxTextureSize, im = t.image;
@@ -743,7 +743,7 @@ function createGlobe(host, onPlace){
 
   // Night-side lights: loaded in the background so the globe appears as fast as before
   new THREE.TextureLoader().load(NIGHT_TEXTURE, function(t){
-    t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+    t.generateMipmaps = true; t.minFilter = THREE.LinearFilter;
     t.anisotropy = ren.capabilities.getMaxAnisotropy();
     lightsU.value = t; kick();
   });
