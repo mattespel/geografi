@@ -632,7 +632,7 @@ function createGlobe(host, onPlace){
     G.target = null; G.dragRot = null;
     var to = rotationFor(view), y0 = globe.rotation.y, x0 = globe.rotation.x,
         ang = angleBetween(vec(x0/R, (-Math.PI/2 - y0)/R), vec(view.lat, view.lon)),   // from the view centre now
-        z0 = cam.position.z, z1 = view.z;
+        z0 = cam.position.z, z1 = fitWidth(view, cam.aspect);
     G.flight = {
       t0: performance.now(), dur: clamp(FLY_MS_BASE + FLY_MS_PER_RAD*ang, FLY_MS_MIN, FLY_MS_MAX),
       y0: y0, x0: x0, dy: wrap(to.y - y0), dx: to.x - x0, z0: z0, z1: z1,
@@ -890,19 +890,40 @@ function infoOf(c){ return COUNTRY[c.key || c.land]; }   // { geom, view } of a 
 function isOtherCat(id){ return !!OTHER_CATEGORIES[id]; }
 
 // Centre and zoom for a country: framed on its largest land mass (so France is not zoomed out to fit French Guiana)
+// Centre and zoom for a country. Framed on its largest land mass plus other large parts nearby
+// (both halves of Malaysia, the big islands of Indonesia), but not on far-away ones (Alaska, French Guiana).
+var MAIN_PART_SHARE = 0.25, MAIN_PART_DEG = 30;
 function countryView(geom){
   if(geom.type === 'Point'){
     var pc = vec(geom.coordinates[1], geom.coordinates[0]);
-    return { lat: geom.coordinates[1], lon: geom.coordinates[0], z: COUNTRY_MIN_Z, ctr: pc, north: pc };
+    return { lat: geom.coordinates[1], lon: geom.coordinates[0], z: COUNTRY_MIN_Z, ctr: pc, north: pc, ew: 0 };
   }
-  var best = null, bestA = -1;
-  polygonsOf(geom).forEach(function(p){ var a = ringArea(p[0]); if(a > bestA){ bestA = a; best = p[0]; } });
-  var sum = new THREE.Vector3();
-  best.forEach(function(p){ sum.add(vec(p[1], p[0])); });
-  var ctr = sum.normalize(), ll = latlon(ctr),
-      th = best.reduce(function(m, p){ return Math.max(m, angleBetween(ctr, vec(p[1], p[0]))); }, 0);
-  var north = best.reduce(function(m, p){ return p[1] > m[1] ? p : m; });
-  return { lat: ll.lat, lon: ll.lon, z: clamp(fitZ(th*COUNTRY_ZOOM_OUT), COUNTRY_MIN_Z, DEFZ), ctr: ctr, north: vec(north[1], north[0]) };
+  var parts = polygonsOf(geom).map(function(p){
+    var sum = new THREE.Vector3();
+    p[0].forEach(function(q){ sum.add(vec(q[1], q[0])); });
+    return { ring: p[0], area: ringArea(p[0]), mid: sum.normalize() };
+  }).sort(function(a, b){ return b.area - a.area; });
+  var main = parts.filter(function(p){
+        return p.area >= parts[0].area*MAIN_PART_SHARE && angleBetween(p.mid, parts[0].mid) <= MAIN_PART_DEG*R;
+      }),
+      points = [].concat.apply([], main.map(function(p){ return p.ring; })),
+      vs = points.map(function(q){ return vec(q[1], q[0]); }), ctr = parts[0].mid;
+  if(main.length > 1){   // several parts: the middle of the whole extent
+    var box = new THREE.Box3().setFromPoints(vs);
+    ctr = box.min.clone().add(box.max).normalize();
+  }
+  var ll = latlon(ctr), east = new THREE.Vector3(0, 1, 0).cross(ctr).normalize(),
+      th = vs.reduce(function(m, v){ return Math.max(m, angleBetween(ctr, v)); }, 0),
+      ew = vs.reduce(function(m, v){ return Math.max(m, Math.asin(Math.min(1, Math.abs(v.dot(east))))); }, 0),
+      north = points.reduce(function(m, q){ return q[1] > m[1] ? q : m; });
+  return { lat: ll.lat, lon: ll.lon, z: clamp(fitZ(th*(main.length > 1 ? 1.3 : COUNTRY_ZOOM_OUT)), COUNTRY_MIN_Z, DEFZ),
+           ctr: ctr, north: vec(north[1], north[0]), ew: ew };
+}
+// Narrow (portrait) screens: zoom out further if the country would not fit sideways
+function fitWidth(view, aspect){
+  if(!view.ew || aspect >= 1) return view.z;
+  var needed = Math.cos(view.ew) + Math.sin(view.ew)/(0.85*TANH*aspect);
+  return Math.max(view.z, Math.min(needed, DEFZ));
 }
 
 function loadCountries(){
@@ -1305,6 +1326,7 @@ function genitive(w){ return /s$/.test(w) ? w : w + 's'; }   // Europa -> Europa
 
 // Centre and zoom that frame a list of cities: average direction, zoom fitted to the spread (ignoring the ~10% most distant outliers)
 function viewFor(list){
+  if(!window.THREE) return null;   // the menu is drawn before Three.js has loaded
   var sum = new THREE.Vector3();
   list.forEach(function(c){ sum.add(vec(c.lat, c.lon)); });
   if(sum.length() < .05) return null;
@@ -1424,8 +1446,8 @@ function quizHtml(q){
   var n = q.pool.length, nOther = q.cats.filter(isOtherCat).length,
       unit = !nOther ? unitOf(null, n) : nOther === q.cats.length ? unitOf(q.cats[0], n) : (n === 1 ? 'plats' : 'platser'),
       sub = !n ? 'Välj minst en kategori' : q.label + ' · ' + n + ' ' + unit;
-  return '<button type="button" id="startQuiz" class="m-card m-world"' + (n ? '' : ' disabled') + '>' +
-           '<span class="m-head"><span class="m-name">Starta quiz</span></span>' +
+  return '<button type="button" id="startQuiz" class="m-card m-world"' + (n && G ? '' : ' disabled') + '>' +
+           '<span class="m-head"><span class="m-name">' + (G ? 'Starta quiz' : 'Laddar…') + '</span></span>' +
            '<span class="m-play" aria-hidden="true">▶</span>' +
            '<span class="m-status"><span class="m-sel">' + esc(sub) + '</span></span>' +
          '</button>';
@@ -1439,38 +1461,32 @@ function itemMastery(e, now){
   var stability = clamp(Math.log(e.stability)/Math.log(MASTERY_TARGET_DAYS), 0, 1);
   return Math.max(0.5, recallNow(e, now)) * stability;
 }
-// Total progress in percent (one decimal), or null while the data is still loading
+// Progress in percent for one game type ('land' includes states and regions), or null while loading
 var totalBefore = null;
-function totalMastery(){
-  if(countriesState === 'loading' || statesState === 'loading') return null;
+function totalMastery(type){
+  if(type === 'land' && (countriesState === 'loading' || statesState === 'loading')) return null;
   var now = Date.now(),
-      keys = COUNTRY_LIST.map(function(c){ return 'land:' + c.land; })
-        .concat(CITIES.filter(function(c){ return SHOW_OTHERS_SWITCH || isCapital(c); }).map(function(c){ return c.stad + '|' + c.land; }))
-        .concat(STATE_LIST.map(function(c){ return c.key; }));
+      keys = type === 'land'
+        ? COUNTRY_LIST.map(function(c){ return 'land:' + c.land; }).concat(STATE_LIST.map(function(c){ return c.key; }))
+        : CITIES.filter(function(c){ return SHOW_OTHERS_SWITCH || isCapital(c); }).map(function(c){ return c.stad + '|' + c.land; });
   if(!keys.length) return null;
-  var sum = keys.reduce(function(total, k){ return total + itemMastery(progress[k], now); }, 0);
-  return Math.floor(sum/keys.length*1000)/10;
+  return keys.reduce(function(total, k){ return total + itemMastery(progress[k], now); }, 0)/keys.length*100;
 }
 function oneDecimal(x){ return x.toLocaleString('sv', { minimumFractionDigits:1, maximumFractionDigits:1 }); }
-function renderMastery(){
-  var pct = totalMastery(); if(pct === null) return;
-  $('masteryPct').textContent = oneDecimal(pct) + ' %';
-  $('masteryFill').style.width = pct + '%';
-  $('masteryBar').setAttribute('aria-valuenow', pct);
+function renderMastery(){   // one bar, for the chosen game type
+  var pct = totalMastery(gameType), shown = pct === null ? 0 : Math.floor(pct*10)/10;
+  $('masteryLabel').textContent = isCountryGame() ? 'Framsteg länder' : 'Framsteg städer';
+  $('masteryPct').textContent = pct === null ? '…' : oneDecimal(shown) + ' %';
+  $('masteryFill').style.width = shown + '%';
+  $('masteryBar').setAttribute('aria-valuenow', shown);
 }
-// Results screen: the bar grows from the value before the round, with the change in parentheses
+// Results screen: only the change during the round, next to the time
 function renderEndMastery(){
-  var pct = totalMastery();
-  $('endMastery').style.display = pct === null ? 'none' : '';
-  if(pct === null) return;
-  var before = totalBefore === null ? pct : totalBefore,
-      d = Math.round((pct - before)*10)/10, fill = $('endFill');
-  $('endPct').innerHTML = oneDecimal(pct) + ' % <span class="d ' + (d > 0 ? 'up' : d < 0 ? 'down' : '') + '">(' +
-    (d > 0 ? '+' : d < 0 ? '−' : '±') + oneDecimal(Math.abs(d)) + ')</span>';
-  $('endBar').setAttribute('aria-valuenow', pct);
-  fill.style.transition = 'none'; fill.style.width = before + '%';
-  void fill.offsetWidth;   // apply the start width before animating
-  fill.style.transition = ''; fill.style.width = pct + '%';
+  var pct = totalMastery(gameType);
+  $('rGain').hidden = pct === null || totalBefore === null;
+  if($('rGain').hidden) return;
+  var d = Math.round((pct - totalBefore)*10)/10;
+  $('rGainValue').textContent = (d > 0 ? '+' : d < 0 ? '−' : '±') + oneDecimal(Math.abs(d)) + ' %';
 }
 
 function renderMenu(){
@@ -1567,7 +1583,7 @@ function startGame(mode){
   if(!mode.pool.length) return;
   clearTimeout(advanceId);
   currentMode = mode;
-  totalBefore = totalMastery();
+  totalBefore = totalMastery(gameType);
   masteryBefore = masteryInfo(mode.pool);   // for the "how much did it improve" figure on the results screen
   roundRecall = [];   // chance of remembering each item at the moment it was answered (null = new)
   order = pickWeighted(mode.pool, mode.rounds);
@@ -1736,7 +1752,7 @@ document.addEventListener('keydown', function(e){
   ($('end').classList.contains('on') ? $('again') : $('btn')).click();
 });
 
-function fail(title, detail){ $('city').textContent = title; $('msg').textContent = detail; }
+function fail(title, detail){ $('menu').classList.remove('on'); document.body.classList.remove('ov'); $('city').textContent = title; $('msg').textContent = detail; }
 
 function boot(){
   if(!window.THREE) return fail('Three.js hittades inte', THREE_SRC + ' laddades men definierar inte THREE. Använd den klassiska versionen (t.ex. r128).');
@@ -1758,10 +1774,12 @@ function boot(){
   }
 }
 
+renderMenu();
+
 (function loadThree(){
   if(window.THREE) return boot();
   var s = document.createElement('script');
-  s.src = THREE_SRC; s.onload = boot;
+  s.src = THREE_SRC; s.onload = function(){ requestAnimationFrame(function(){ setTimeout(boot, 0); }); };   // let the menu paint first
   s.onerror = function(){ fail('Fil saknas', 'Kunde inte ladda ' + THREE_SRC + ' från den här mappen.'); };
   document.head.appendChild(s);
 })();
