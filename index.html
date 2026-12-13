@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Geografi</title>
+<link rel="preload" href="ne_50m_admin_0_countries.json" as="fetch" crossorigin>
 <link rel="icon" type="image/svg" href="assets/earth-icon.svg">
 <style>
 :root{--bg:#04070d;--panel:#16293a;--ink:#eef3f6;--dim:#93a8b6;--line:#2a4256;--guess:#d1432b;--truth:#1c8a5a;--gold:#ffd24a}
@@ -253,9 +254,11 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
 .m-progress i{background:var(--dot-on,#4cc790)}
 #end .m-mastery .d.up{color:#4cc790}
 #end .m-mastery .d.down{color:#e8806b}
+.m-two{display:flex;flex-wrap:wrap;gap:12px 24px;margin:28px 0 12px}
+.m-two .m-mastery{flex:1 1 240px;margin:0}
 </style>
 </head>
-<body>
+<body class="ov">
 <div id="geo"></div>
 
 <div class="top">
@@ -274,7 +277,7 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
 <div id="tags"></div>
 <button id="arrow" type="button" hidden aria-label="Tillbaka till landet" title="Tillbaka till landet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
 
-<div id="menu"><main class="m-main">
+<div id="menu" class="on"><main class="m-main">
   <div class="m-top">
     <div>
       <h1>Geografi</h1>
@@ -307,10 +310,9 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
   </label>
 
   <div class="m-mastery">
-  <div class="m-mastery-head"><span>Framsteg</span><b id="masteryPct">…</b></div>
-  <div class="m-progress" id="masteryBar" role="progressbar" aria-label="Framsteg" aria-valuemin="0" aria-valuemax="100"><i id="masteryFill"></i></div>
-</div>
-
+    <div class="m-mastery-head"><span id="masteryLabel">Framsteg</span><b id="masteryPct">…</b></div>
+    <div class="m-progress" id="masteryBar" role="progressbar" aria-labelledby="masteryLabel" aria-valuemin="0" aria-valuemax="100"><i id="masteryFill"></i></div>
+  </div>
   <div id="worldCard"></div>
 
   <div class="m-groups" id="groups">
@@ -331,11 +333,8 @@ td .d.up{color:#4cc790}td .d.down{color:#e8806b}
   <div class="stats">
     <div><strong id="rScore"></strong><span id="rScoreLabel">inom 100 km</span></div>
     <div><strong id="rTime"></strong>tid</div>
+    <div id="rGain"><strong id="rGainValue"></strong>framsteg</div>
   </div>
-  <div class="m-mastery" id="endMastery">
-  <div class="m-mastery-head"><span>Framsteg</span><b id="endPct">…</b></div>
-  <div class="m-progress" id="endBar" role="progressbar" aria-label="Framsteg" aria-valuemin="0" aria-valuemax="100"><i id="endFill"></i></div>
-</div>
   <div id="rInfoBox" class="info-box" hidden></div>
   <div id="rGold" class="gold-note"></div>
   <table><thead><tr><th id="rH1">Plats</th><th class="n" id="rH2">Avstånd</th><th class="n" id="rH3">Träff</th></tr></thead><tbody id="rRows"></tbody></table>
