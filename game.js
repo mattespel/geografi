@@ -1560,6 +1560,8 @@ function show(i){
     G.highlight(info.geom);
     G.flyTo(info.view);
     arrowView = info.view;
+    var fc = c.key ? null : flagCode(c.land);
+    if(fc) new Image().src = FLAG_DIR + fc + '.svg';
     $('choices').classList.add('waiting');   // before the new names go in, so they never flash
     $('choices').innerHTML = choicesFor(c).map(function(n, k){
       return '<button type="button" data-n="' + esc(n) + '"><span class="k">' + (k+1) + '</span>' + esc(n) + '</button>';
@@ -1627,7 +1629,7 @@ function answerCountry(pick){
     b.disabled = true;
     if(n === c.land) b.classList.add('right'); else if(n === pick) b.classList.add('wrong');
   });
-  flyTag(c.land, ok, infoOf(c).view);
+  flyTag(c.land, ok, infoOf(c).view, c.key ? null : flagCode(c.land));
   clearTimeout(advanceId);
   advanceId = setTimeout(function(){
     if(idx < order.length-1){ idx++; G.next(currentMode.view); show(idx); }
@@ -1668,10 +1670,47 @@ window.addEventListener('resize', function(){
 });
 
 // The country's name rises from just above the country: green when right, red when wrong
-function flyTag(text, ok, view){
+// Flags (lipis/flag-icons, 4x3). The code is found from the Swedish country name with the browser's own list of names.
+var FLAG_DIR = 'assets/flags/';
+// Names that differ from the browser's: 'name in platser.js': 'code'. Missing ones are listed in the console.
+var FLAG_CODES = {
+  'Vitryssland':'by', 'Burma':'mm', 'Myanmar':'mm', 'Elfenbenskusten':'ci', 'Kongo':'cg', 'Demokratiska republiken Kongo':'cd',
+  'Kongo-Kinshasa':'cd', 'Kongo-Brazzaville':'cg', 'Förenta staterna':'us', 'Palestina':'ps', 'Vatikanstaten':'va',
+  'Östtimor':'tl', 'Swaziland':'sz', 'Eswatini':'sz', 'Kap Verde':'cv', 'Nordmakedonien':'mk', 'Kosovo':'xk'
+};
+var flagNames = null;
+function flagKey(name){
+  return String(name).toLowerCase().replace(/\(.*?\)/g, '').replace(/s:ta?|sankta?|saint/g, 'st').replace(/&/g, 'och').replace(/[^a-zåäöéô]/g, '');
+}
+function flagCode(name){
+  if(!flagNames){
+    flagNames = {};
+    try{
+      var dn = new Intl.DisplayNames(['sv'], { type: 'region', fallback: 'none' }), abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      for(var i = 0; i < 26; i++) for(var j = 0; j < 26; j++){
+        var code = abc[i] + abc[j], label = dn.of(code);
+        // skip outdated codes (e.g. DD, which would replace DE for Germany)
+        if(label && Intl.getCanonicalLocales('und-' + code)[0] === 'und-' + code) flagNames[flagKey(label)] = code.toLowerCase();
+      }
+    }catch(e){}
+    Object.keys(FLAG_CODES).forEach(function(n){ flagNames[flagKey(n)] = FLAG_CODES[n]; });
+  }
+  var found = flagNames[flagKey(name)];
+  if(!found) console.info('Ingen flaggkod för "' + name + '", lägg till den i FLAG_CODES.');
+  return found || null;
+}
+function addFlag(el, code){
+  var img = document.createElement('img');
+  img.className = 'flag'; img.alt = ''; img.src = FLAG_DIR + code + '.svg';
+  img.onerror = function(){ img.remove(); };
+  el.insertBefore(img, el.firstChild);
+}
+
+function flyTag(text, ok, view, code){
   var a = G.screenOf(view.ctr), b = G.screenOf(view.north), el = document.createElement('div');
   el.className = 'tag ' + (ok ? 'tag-ok' : 'tag-no');
   el.textContent = text;
+  if(code) addFlag(el, code);
   el.style.left = clamp(a.x, 80, window.innerWidth - 80) + 'px';
   el.style.top = Math.max(120, Math.min(a.y, b.y) - 10) + 'px';
   el.style.animationDuration = ((ok ? NEXT_DELAY_OK : NEXT_DELAY_WRONG) - 150) + 'ms';
@@ -1692,7 +1731,7 @@ function setupInfo(show){
   // the pulsing exclamation mark restarts every time, because the content is rebuilt
   if(show) box.innerHTML = '<span class="info-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg></span>' +
     '<span>Du kan dessa ' + (!isCountryGame() ? 'städer' : currentMode.pool.every(function(c){ return c.typ === 'landskap'; }) ? 'landskap' : currentMode.pool.every(function(c){ return c.typ === 'stat'; }) ? 'delstater' : 'länder') + ' bra <b>just nu</b>, ' +
-    'och därför ökar behärskningen långsamt. Kom tillbaka en annan dag så får de en större boost.</span>';
+    'och därför ökar framstegen långsamt. Kom tillbaka en annan dag så får du en större boost.</span>';
 }
 
 function finish(){
