@@ -5,7 +5,7 @@
 var R = Math.PI / 180;
 var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 1.5, MARKER = 0.8;
 // Day / night shading and sun glow
-var NIGHT    = 0.20;          // night-side brightness (1 = no shading)
+var NIGHT    = 0.25;          // night-side brightness (1 = no shading)
 var SUN_LON  = null;         // null = real UTC time of day; or fixed longitude, e.g. 0
 var SUNDIST  = 500;           // sun distance from globe centre
 var SUNSIZE  = 100.0;          // sun glow apparent size
