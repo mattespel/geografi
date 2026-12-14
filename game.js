@@ -148,6 +148,7 @@ var FI_REGIONS_SRC = 'js/fi_landskap.geojson';
 var FI_CATEGORY = 'Finlands landskap';
 var MARINE_SRC = 'js/oceans-seas.geo.json';
 var SEA_CATEGORY = 'Hav';
+var SEA_HIGHLIGHT_COLOR = '#65c1ff';   // highlight and arrow for seas and oceans
 var TAG_SCALE = 1.3;   // size of the floating name and flag (1 = as in the stylesheet)
 var FI_ZOOM = 1.4;   // camera distance for a region (smaller = closer, at least MINZ)
 var OTHER_CATEGORIES = {
@@ -805,10 +806,11 @@ function createGlobe(host, onPlace){
 
   // Highlight one country (a GeoJSON geometry), or none with null
   var border = null;
-  G.highlight = function(geom){
+  G.highlight = function(geom, color){
+    hiColU.value.set(color || HIGHLIGHT_COLOR);
     if(border){ globe.remove(border); border.geometry.dispose(); border.material.dispose(); border = null; }
     if(geom){
-      border = new THREE.LineSegments(borderGeometry(geom), new THREE.LineBasicMaterial({ color: HIGHLIGHT_COLOR }));
+      border = new THREE.LineSegments(borderGeometry(geom), new THREE.LineBasicMaterial({ color: color || HIGHLIGHT_COLOR }));
       globe.add(border);   // child of the globe, so it turns with it; the globe hides the part on the far side
     }
     hiOnU.value = geom ? 1 : 0;
@@ -1066,11 +1068,7 @@ function loadRegions(){
 }
 
 // Seas and oceans: items like the US states, in the category SEA_CATEGORY. Features with the same name are merged.
-// Difficulty: the property 'svårighet' if present, otherwise oceans and the lists below are easier than the rest.
-var SEAS_EASY = ['mediterranean sea', 'baltic sea', 'north sea', 'black sea', 'caribbean sea', 'red sea', 'gulf of mexico', 'persian gulf'];
-var SEAS_MEDIUM = ['arabian sea', 'bay of bengal', 'adriatic sea', 'aegean sea', 'norwegian sea', 'barents sea', 'south china sea',
-  'east china sea', 'sea of japan', 'yellow sea', 'coral sea', 'tasman sea', 'bering sea', 'gulf of bothnia', 'gulf of finland',
-  'english channel', 'hudson bay', 'gulf of guinea', 'gulf of aden', 'bay of biscay'];
+// Difficulty comes from the property 'svårighet' of each feature.
 // Splits long edges in lon/lat, so the drawn border follows the same line as the filled area
 function densify(ring){
   var out = [ring[0]];
@@ -1092,15 +1090,13 @@ function loadSeas(){
       s.polys = s.polys.concat(polys);
     });
     Object.keys(byName).forEach(function(name){
-      var p = byName[name].p, en = String(p.name_en || name), low = en.toLowerCase(), cla = String(p.featurecla).toLowerCase(),
+      var p = byName[name].p, en = String(p.name_en || name), cla = String(p.featurecla).toLowerCase(),
           geom = { type: 'MultiPolygon', coordinates: byName[name].polys, noRings: true },
           view = countryView(geom), key = 'hav:' + en;
-      var d = p[DIFFICULTY_FIELD] != null ? p[DIFFICULTY_FIELD]
-            : cla === 'ocean' || SEAS_EASY.indexOf(low) >= 0 ? 0.2 : SEAS_MEDIUM.indexOf(low) >= 0 ? 0.5 : 0.9;
       COUNTRY[key] = { geom: geom, view: view };
       var it = { land: name, stad: '', typ: 'hav', key: key, lat: view.lat, lon: view.lon,
                  question: cla === 'ocean' || cla === 'sea' ? 'Vilket hav?' : 'Vilket vattenområde?' };
-      it[CONTINENT_FIELD] = SEA_CATEGORY; it[DIFFICULTY_FIELD] = d;
+      it[CONTINENT_FIELD] = SEA_CATEGORY; it[DIFFICULTY_FIELD] = p[DIFFICULTY_FIELD];
       STATE_LIST.push(it);
     });
     marineState = 'ok';
@@ -1594,7 +1590,9 @@ function show(i){
     $('msg').textContent = '';
     $('btn').hidden = true;   // the country game moves on by itself
     G.pinOff = true;
-    G.highlight(info.geom);
+    var hiColor = c.typ === 'hav' ? SEA_HIGHLIGHT_COLOR : HIGHLIGHT_COLOR;
+    G.highlight(info.geom, hiColor);
+    $('arrow').style.color = hiColor;
     G.flyTo(info.view);
     arrowView = info.view;
     var fc = c.key ? null : flagCode(c.land);
