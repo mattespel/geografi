@@ -140,19 +140,19 @@ var GAME_TYPE_KEY = 'jordglobsquiz.spellage.v1';
 // land field, compared (case-insensitive) with NAME_SV, then NAME, ADMIN and NAME_LONG. Countries that cannot be
 // matched are listed in the console; add them here as  'name in platser.js': 'name in the GeoJSON'.
 var COUNTRIES_SRC = 'js/ne_50m_admin_0_countries.json';
-var COUNTRY_ALIASES = {};
+var COUNTRY_ALIASES = { 'Cypern': 'Cyprus' };
 // Extra categories next to the continents (country game only). Their items come from a GeoJSON file, one feature per item.
 var US_STATES_SRC = 'js/us_states.geojson';   // properties: iso_3166_2, name_sv, name_en (an optional 'svårighet' property overrides the levels below)
 var STATES_CATEGORY = 'USA:s delstater';
 var FI_REGIONS_SRC = 'js/fi_landskap.geojson';
 var FI_CATEGORY = 'Finlands landskap';
 var MARINE_SRC = 'js/oceans-seas.geo.json';
-var SEA_CATEGORY = 'Hav';
-var SEA_HIGHLIGHT_COLOR = '#65c1ff';   // highlight and arrow for seas and oceans
+var SEA_CATEGORY = 'Vattenområden';
+var SEA_HIGHLIGHT_COLOR = '#4db8ff';   // highlight and arrow for seas and oceans
 var TAG_SCALE = 1.3;   // size of the floating name and flag (1 = as in the stylesheet)
 var FI_ZOOM = 1.4;   // camera distance for a region (smaller = closer, at least MINZ)
 var OTHER_CATEGORIES = {
-  'Hav': { one: 'hav', many: 'hav', question: 'Vilket hav?', hint: '' },
+  'Vattenområden': { one: 'hav', many: 'hav', question: 'Vilket hav?', hint: '' },
   'Finlands landskap': { one: 'landskap', many: 'landskap', question: 'Vilket landskap?', hint: 'Finland' },   // shown under "Övrig", unchecked until the player ticks them
   'USA:s delstater': { one: 'delstat', many: 'delstater', question: 'Vilken delstat?', hint: 'USA' }
 };
@@ -469,6 +469,50 @@ function textureList(){
   return TEXTURE_MONTHLY ? [TEXTURE_DIR + 'earth_' + m + '.avif', TEXTURE_SRC] : [TEXTURE_SRC];
 }
 function fullUrl(p){ try{ return new URL(p, location.href).href; }catch(e){ return p; } }
+
+// --- Load timing: one console line per file (time since page start, size, and whether the server compresses it) ---
+var LOADED_AT = {};
+function kb(n){ return Math.round(n/1024).toLocaleString('sv') + ' kB'; }
+function sizeNote(url, isText){
+  var e = performance.getEntriesByName(fullUrl(url)).pop();
+  if(!e) return '';
+  var note = ' · ' + (e.transferSize ? kb(e.transferSize) + ' över nätet' : 'från cache');
+  if(e.decodedBodySize) note += ', ' + kb(e.decodedBodySize) + ' uppackad';
+  if(isText && e.decodedBodySize) note += e.encodedBodySize < e.decodedBodySize*0.9 ? ' (komprimerad)' : ' (OKOMPRIMERAD)';
+  return note;
+}
+function loadLog(label, url){
+  var t0 = performance.now();
+  return function(){
+    var t1 = performance.now();
+    console.info('[laddning] ' + label + ': ' + Math.round(t1 - t0) + ' ms (start ' + Math.round(t0) + ', klar ' + Math.round(t1) +
+      ' ms efter sidstart)' + sizeNote(url, /\.(json|geojson|js)$/.test(url)));
+    return t1;
+  };
+}
+// fetch + JSON.parse with timing
+function timedJson(label, url, opts){
+  var done = loadLog(label, url);
+  return fetch(url, opts).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(gj){
+    LOADED_AT[label] = done();
+    return gj;
+  });
+}
+function processed(label){ console.info('[laddning] ' + label + ' bearbetade: ' + Math.round(performance.now() - LOADED_AT[label]) + ' ms'); }
+// Table of every file the page has fetched so far. Runs when the page has loaded; type jgqResurser() in the console to see it again.
+window.jgqResurser = function(){
+  console.table(performance.getEntriesByType('resource').map(function(e){
+    return { fil: e.name.replace(location.origin + '/', ''), start_ms: Math.round(e.startTime), tid_ms: Math.round(e.duration),
+             nät_kB: Math.round(e.transferSize/1024), uppackad_kB: Math.round(e.decodedBodySize/1024) };
+  }).sort(function(a, b){ return a.start_ms - b.start_ms; }));
+};
+window.addEventListener('load', function(){ setTimeout(window.jgqResurser, 0); });
+
+// Start the downloads that the first screen depends on right away, in parallel with Three.js
+var PREFETCH = {};
+PREFETCH.countries = timedJson('Länder', COUNTRIES_SRC, { priority: 'high' });
+PREFETCH.countries.catch(function(){});   // the error is reported by loadCountries
+try{ var pre = new Image(); pre.crossOrigin = 'anonymous'; pre.src = PREVIEW_TEXTURE; }catch(e){}
 function shuffle(a){
   a = a.slice();
   for(var i=a.length-1; i>0; i--){ var j = Math.floor(Math.random()*(i+1)), t=a[i]; a[i]=a[j]; a[j]=t; }
@@ -727,19 +771,24 @@ function createGlobe(host, onPlace){
   var preview = null;
   // The preview goes first and alone; the large textures start when it has loaded (or failed)
   function loadPreview(){
+    var done = loadLog('Förhandsbild', PREVIEW_TEXTURE);
     new THREE.TextureLoader().load(PREVIEW_TEXTURE, function(t){
+      done();
       t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
       preview = t; mat.map = t; mat.needsUpdate = true;
       cv.style.transition = 'opacity .25s'; cv.style.opacity = 1; kick();
-      loadTex(); loadNight();
+      loadTex();
     }, undefined, function(){
       console.warn('Kunde inte ladda ' + fullUrl(PREVIEW_TEXTURE));
-      loadTex(); loadNight();
+      loadTex();
     });
   }
   function loadTex(i){
     i = i || 0; var list = textureList();
+    var done = loadLog('Jordtextur', list[i]);
     new THREE.TextureLoader().load(list[i], function(t){
+      done();
+      warmSounds();
       t.generateMipmaps = true; t.minFilter = THREE.LinearFilter;
       t.anisotropy = ren.capabilities.getMaxAnisotropy();
       mat.map = t; mat.needsUpdate = true;
@@ -748,16 +797,20 @@ function createGlobe(host, onPlace){
       console.log('Globe texture ' + list[i] + ': ' + im.width + 'x' + im.height + ', this device\'s max is ' + max + 'px' +
         (im.width > max ? ' (it will be scaled down)' : ''));
       cv.style.transition = 'opacity .25s'; cv.style.opacity = 1; kick();
+      loadNight();   // the lights come last
     }, undefined, function(){
       if(i + 1 < list.length) return loadTex(i + 1);   // e.g. this month's file is missing: use the default texture
       if(!preview) mat.color.set(0x9fc3d6);   // with a preview on screen, keep it untinted
       cv.style.opacity = 1; kick();
+      loadNight();   // the day texture failed: the lights are still loaded
       $('msg').textContent = 'Kunde inte ladda ' + fullUrl(TEXTURE_SRC) + ' (filen saknas, har fel namn eller kan inte öppnas av webbläsaren).';
     });
   }
   // Night-side lights: loaded in the background
   function loadNight(){
+    var done = loadLog('Nattljus', NIGHT_TEXTURE);
     new THREE.TextureLoader().load(NIGHT_TEXTURE, function(t){
+      done();
       t.generateMipmaps = true; t.minFilter = THREE.LinearFilter;
       t.anisotropy = ren.capabilities.getMaxAnisotropy();
       lightsU.value = t; kick();
@@ -946,7 +999,8 @@ function fitWidth(view, aspect){
 
 function loadCountries(){
   var norm = function(s){ return String(s == null ? '' : s).trim().toLowerCase(); };
-  return fetch(COUNTRIES_SRC, { priority: 'high' }).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(gj){
+  return PREFETCH.countries.then(function(gj){
+    LOADED_AT['Länder'] = performance.now();   // processing starts now, not when the file arrived
     var byName = {}, fields = ['NAME_LONG', 'ADMIN', 'NAME', 'NAME_SV'];   // later fields win, so NAME_SV has the last word
     fields.forEach(function(f){
       (gj.features || []).forEach(function(ft){
@@ -1000,6 +1054,7 @@ function loadCountries(){
     console.info('Länder: ' + COUNTRY_LIST.length + ' av ' + capitals.length + ' huvudstäder fick en landsform.');
     if(byCoord.length) console.info('Matchade via huvudstadens position (kontrollera gärna): ' + byCoord.join(', '));
     if(missing.length) console.info('Ingen landsform i ' + COUNTRIES_SRC + ', visas som en ring runt huvudstaden: ' + missing.join(', '));
+    processed('Länder');
     countriesState = 'ok';
   }).catch(function(e){
     countriesState = 'error';
@@ -1009,7 +1064,7 @@ function loadCountries(){
 
 // US states from US_STATES_SRC: each becomes an item like a country (name in land, no capital), in the category STATES_CATEGORY
 function loadStates(){
-  fetch(US_STATES_SRC).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(gj){
+  timedJson('Delstater', US_STATES_SRC).then(function(gj){
     (gj.features || []).forEach(function(ft){
       var p = ft.properties || {}, name = p.name_sv || p.name_en || p.name, iso = p.iso_3166_2 || name;
       if(!name || !polygonsOf(ft.geometry).length) return;
@@ -1020,6 +1075,7 @@ function loadStates(){
       it[CONTINENT_FIELD] = STATES_CATEGORY; it[DIFFICULTY_FIELD] = d;
       STATE_LIST.push(it);
     });
+    processed('Delstater');
     statesState = 'ok';
   }).catch(function(e){
     statesState = 'error';
@@ -1046,7 +1102,7 @@ function tm35ToLonLat(p){
 // Finnish regions: items like the US states, in the category FI_CATEGORY
 function loadRegions(){
   var easy = ['01', '02', '06', '19', '21'], medium = ['04', '09', '12', '13', '15', '17', '18'];
-  fetch(FI_REGIONS_SRC).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(gj){
+  timedJson('Landskap', FI_REGIONS_SRC).then(function(gj){
     (gj.features || []).forEach(function(ft){
       var p = ft.properties || {}, name = p.NAMESWE || p.NAMEFIN, code = String(p.NATCODE);
       var polys = polygonsOf(ft.geometry).map(function(poly){
@@ -1062,6 +1118,7 @@ function loadRegions(){
       it[DIFFICULTY_FIELD] = p[DIFFICULTY_FIELD] != null ? p[DIFFICULTY_FIELD] : easy.indexOf(code) >= 0 ? 0.2 : medium.indexOf(code) >= 0 ? 0.5 : 0.9;
       STATE_LIST.push(it);
     });
+    processed('Landskap');
   }).catch(function(e){
     console.warn('Kunde inte ladda ' + fullUrl(FI_REGIONS_SRC) + ': ' + e);
   }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
@@ -1080,7 +1137,7 @@ function densify(ring){
   return out;
 }
 function loadSeas(){
-  fetch(MARINE_SRC).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(gj){
+  timedJson('Hav', MARINE_SRC).then(function(gj){
     var byName = {};
     (gj.features || []).forEach(function(ft){
       var p = ft.properties || {}, name = p.name_sv || p.name_en;
@@ -1099,6 +1156,7 @@ function loadSeas(){
       it[CONTINENT_FIELD] = SEA_CATEGORY; it[DIFFICULTY_FIELD] = p[DIFFICULTY_FIELD];
       STATE_LIST.push(it);
     });
+    processed('Hav');
     marineState = 'ok';
   }).catch(function(e){
     marineState = 'error';
@@ -1143,8 +1201,14 @@ function renderSound(){
 }
 var SOUNDS = {};
 Object.keys(SOUND_FILES).forEach(function(n){
-  var a = new Audio(SOUND_DIR + SOUND_FILES[n]); a.preload = 'auto'; SOUNDS[n] = a;
+  var a = new Audio(SOUND_DIR + SOUND_FILES[n]); a.preload = 'none'; SOUNDS[n] = a;
 });
+var soundsWarm = false;
+// The sounds are fetched after the first textures, so they do not compete with them
+function warmSounds(){
+  if(soundsWarm) return; soundsWarm = true;
+  Object.keys(SOUNDS).forEach(function(n){ SOUNDS[n].preload = 'auto'; SOUNDS[n].load(); });
+}
 function play(n){
   var a = SOUNDS[n]; if(!a || !soundOn) return;
   try{ a.currentTime = 0; var p = a.play(); if(p && p.catch) p.catch(function(){}); }catch(e){}
@@ -1760,6 +1824,8 @@ function flyTag(text, ok, view, code){
   el.style.top = Math.max(120, Math.min(a.y, b.y) - 10) + 'px';
   el.style.animationDuration = ((ok ? NEXT_DELAY_OK : NEXT_DELAY_WRONG) - 150) + 'ms';
   el.addEventListener('animationend', function(){ el.remove(); });
+  // With reduced motion there is no animation and so no animationend: remove it when its time is up
+  setTimeout(function(){ el.remove(); }, (ok ? NEXT_DELAY_OK : NEXT_DELAY_WRONG) - 150);
   $('tags').appendChild(el);
   enlargeTag(el);
 }
@@ -1867,7 +1933,8 @@ renderMenu();
 (function loadThree(){
   if(window.THREE) return boot();
   var s = document.createElement('script');
-  s.src = THREE_SRC; s.onload = function(){ requestAnimationFrame(function(){ setTimeout(boot, 0); }); };   // let the menu paint first
+  var done = loadLog('Three.js', THREE_SRC);
+  s.src = THREE_SRC; s.onload = function(){ done(); requestAnimationFrame(function(){ setTimeout(boot, 0); }); };   // let the menu paint first
   s.onerror = function(){ fail('Fil saknas', 'Kunde inte ladda ' + THREE_SRC + ' från den här mappen.'); };
   document.head.appendChild(s);
 })();
