@@ -41,7 +41,7 @@ var SUNREACH = 60;           // how tightly the sun's influence is focused (high
 var COL_LINE = 0x9fd0ff, COL_SKY = 0x4f8fd0, COL_SUN = 0xffa040;
 var NIGHTGLOW = 0.04;        // limb glow brightness on the side facing away from the sun (0 = none, 1 = same as day side)
 var FIT = 0.7, TANH = Math.tan(17.5 * R);
-var TEXTURE_SRC = 'earth.avif', THREE_SRC = 'three.min.js';
+var TEXTURE_SRC = 'earth.avif', THREE_SRC = 'js/three.min.js';
 var TEXTURE_MONTHLY = true;
 var TEXTURE_DIR = 'assets/textures/';
 var PREVIEW_TEXTURE = TEXTURE_DIR + 'earth_preview.avif';   // small image shown while the full texture loads
@@ -181,8 +181,6 @@ function pinUnit(pool){
   var k = Object.keys(cats);
   return k.length === 1 && k[0] !== '-' ? OTHER_CATEGORIES[k[0]].many : 'platser';
 }
-var US_EASY = 'CA TX NY FL AK HI WA IL AZ NV CO MA PA GA MI OH LA OR UT NM'.split(' ');           // svårighet 0.2 (Lätt)
-var US_MEDIUM = 'NJ VA NC MN WI TN IN MO MD KY SC AL OK KS IA NE MT ID WY ND SD CT'.split(' ');   // 0.5 (Medel), the rest 0.9 (Svårt)
 var CHOICES = 3;             // alternatives per question
 var CHOICES_DELAY = 300;     // ms after the camera has landed before the alternatives appear (they are hidden during the flight)
 var DISTRACTOR_POOL = 8;     // the wrong alternatives are drawn from this many nearest countries (nearby = harder)
