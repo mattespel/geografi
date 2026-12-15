@@ -227,7 +227,7 @@ var PLATSER = [
     { stad: "Hongkong",         land: "Kina",                  världsdel: "Asien",       typ: "stad", lat: 22.32, lon: 114.17,  svårighet: 0.20 },
     { stad: "Osaka",            land: "Japan",                 världsdel: "Asien",       typ: "stad", lat: 34.69, lon: 135.50,  svårighet: 0.80 },
     { stad: "Lagos",            land: "Nigeria",               världsdel: "Afrika",      typ: "stad", lat: 6.52,  lon: 3.38,    svårighet: 0.90 },
-    { stad: "Johannesburg",     land: "Sydafrika",             världsdel: "Afrika",      typ: "stad", lat: -26.20, lon: 28.05,  svårighet: 0.40 },
+    { stad: "Kapstaden",        land: "Sydafrika",             världsdel: "Afrika",      typ: "stad", lat: -33.93, lon: 18.42,  svårighet: 0.40 },
     { stad: "Sydney",           land: "Australien",            världsdel: "Oceanien",    typ: "stad", lat: -33.87, lon: 151.21, svårighet: 0.10 },
     { stad: "Melbourne",        land: "Australien",            världsdel: "Oceanien",    typ: "stad", lat: -37.81, lon: 144.96, svårighet: 0.30 },
     { stad: "San Francisco",      land: "USA",            världsdel: "Nordamerika", typ: "stad", lat: 37.77,  lon: -122.42, svårighet: 0.15 },
