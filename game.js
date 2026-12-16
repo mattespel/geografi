@@ -41,8 +41,10 @@ var SUNREACH = 60;           // how tightly the sun's influence is focused (high
 var COL_LINE = 0x9fd0ff, COL_SKY = 0x4f8fd0, COL_SUN = 0xffa040;
 var NIGHTGLOW = 0.04;        // limb glow brightness on the side facing away from the sun (0 = none, 1 = same as day side)
 var FIT = 0.7, TANH = Math.tan(17.5 * R);
-var TEXTURE_SRC = 'earth.avif', THREE_SRC = 'js/three.min.js';
+var TEXTURE_SRC = 'earth.avif', THREE_SRC = 'js/three.min.js'; // Remove earth.avif fallback, not needed anymore
 var TEXTURE_MONTHLY = true;
+var TEXMONTH_KEY = 'jordglobsquiz.texturmanad.v1';   // month of the texture last loaded in full (that file is in the browser cache)
+var DETAIL_NOTE_DELAY = 700;                          // ms before "Laddar mer detalj..." appears (so fast loads never flash it)
 var TEXTURE_DIR = 'assets/textures/';
 var PREVIEW_TEXTURE = TEXTURE_DIR + 'earth_preview.avif';   // small image shown while the full texture loads
 var COL_GUESS = 0xd1432b, COL_TRUTH = 0x1c8a5a, COL_ARC = 0xffd24a;
@@ -55,7 +57,7 @@ var ZERO_KM   = 4000;        // distance at which a round's accuracy reaches 0%
 // Menu / game length
 var QUICK_ROUNDS = 10;       // questions per round
 
-// Spaced repetition (same model as the English app)
+// Spaced repetition
 // Each city has a "stability": the number of days until the chance of remembering it has dropped to 50 %.
 // The chance right now is  0.5 ^ (days since last seen / stability), computed when needed, never stored.
 var STORE_KEY = 'jordglobsquiz.framsteg.v2';   // new key: the data has a different shape from v1
@@ -149,13 +151,84 @@ var FI_CATEGORY = 'Finlands landskap';
 var MARINE_SRC = 'js/oceans-seas.geo.json';
 var SEA_CATEGORY = 'Vattenområden';
 var SEA_HIGHLIGHT_COLOR = '#4db8ff';   // highlight and arrow for seas and oceans
-var TAG_SCALE = 1.3;   // size of the floating name and flag (1 = as in the stylesheet)
+var TAG_MOBILE_PX = 600, TAG_SCALE_MOBILE = 0.9;   // screens narrower than this use the smaller scale
+var TAG_SCALE_DESKTOP = 1.3;   // size of the floating name and flag (1 = as in the stylesheet)
 var FI_ZOOM = 1.4;   // camera distance for a region (smaller = closer, at least MINZ)
-var OTHER_CATEGORIES = {
-  'Vattenområden': { one: 'hav', many: 'hav', question: 'Vilket hav?', hint: '' },
-  'Finlands landskap': { one: 'landskap', many: 'landskap', question: 'Vilket landskap?', hint: 'Finland' },   // shown under "Övrig", unchecked until the player ticks them
-  'USA:s delstater': { one: 'delstat', many: 'delstater', question: 'Vilken delstat?', hint: 'USA' }
-};
+// ---- Category registry (country game) ----
+// Everything the country game needs to know about a kind of item is described here, once. The loader, the
+// question text, the answer alternatives, the highlight colour, the flag and the unit words all read these objects,
+// so a new category is ONE new entry in REGION_CATEGORIES (plus its GeoJSON file). Fields:
+//   name      menu name; also the value of each item's CONTINENT_FIELD and the key in OTHER_CATEGORIES
+//   typ       value of item.typ and the first part of the progress key ('stat:US-CA')
+//   label     name in the console loading log
+//   src       GeoJSON file
+//   parse     function(geojson) -> [{ id, name, geom, difficulty, question? }]; id is the second part of the progress key
+//   one, many unit words;  question, hint  texts on the question screen (hint null = show the item's continent)
+//   color     highlight colour (null = HIGHLIGHT_COLOR);  zoom  fixed camera distance (null = fit to the shape)
+//   flags     show a flag next to the name after answering
+//   list      the loaded items (filled by loadRegionCategory);  state  'loading' | 'ok' | 'error'
+// The countries themselves (grouped by continent, shapes from COUNTRIES_SRC) are the one category without its own file.
+var COUNTRY_CAT = { typ: 'land', one: 'land', many: 'länder', question: 'Vilket land?', hint: null, color: null, zoom: null, flags: true, list: [] };
+
+// Difficulty from the file's own 'svårighet' property, otherwise 0.2 / 0.5 / 0.9 from two lists of codes
+function tieredDifficulty(p, code, easy, medium){
+  return p[DIFFICULTY_FIELD] != null ? p[DIFFICULTY_FIELD] : easy.indexOf(code) >= 0 ? 0.2 : medium.indexOf(code) >= 0 ? 0.5 : 0.9;
+}
+
+var REGION_CATEGORIES = [
+  { name: STATES_CATEGORY, typ: 'stat', label: 'Delstater', src: US_STATES_SRC,
+    one: 'delstat', many: 'delstater', question: 'Vilken delstat?', hint: 'USA', color: null, zoom: null, parent: ['United States of America', 'USA', 'Förenta staterna'],
+    parse: function(gj){
+      // US_EASY / US_MEDIUM are lists of state codes defined elsewhere (e.g. platser.js); without them every state is 0.9
+      var easy = typeof US_EASY !== 'undefined' ? US_EASY : [], medium = typeof US_MEDIUM !== 'undefined' ? US_MEDIUM : [], out = [];
+      (gj.features || []).forEach(function(ft){
+        var p = ft.properties || {}, name = p.name_sv || p.name_en || p.name, iso = p.iso_3166_2 || name;
+        if(!name || !polygonsOf(ft.geometry).length) return;
+        out.push({ id: iso, name: name, geom: ft.geometry,
+                   difficulty: tieredDifficulty(p, String(iso).replace(/^US-/, ''), easy, medium) });
+      });
+      return out;
+    } },
+  { name: FI_CATEGORY, typ: 'landskap', label: 'Landskap', src: FI_REGIONS_SRC,
+    one: 'landskap', many: 'landskap', question: 'Vilket landskap?', hint: 'Finland', color: null, zoom: FI_ZOOM, parent: ['Finland'], parentAlso: ['Åland', 'Aland'],
+    parse: function(gj){
+      var easy = ['01', '02', '06', '19', '21'], medium = ['04', '09', '12', '13', '15', '17', '18'], out = [];
+      (gj.features || []).forEach(function(ft){
+        var p = ft.properties || {}, name = p.NAMESWE || p.NAMEFIN, code = String(p.NATCODE),
+            polys = polygonsOf(ft.geometry).map(function(poly){   // the file is in metres (ETRS-TM35FIN): convert to degrees
+              return poly.map(function(ring){ return ring.map(tm35ToLonLat); });
+            });
+        if(!name || !polys.length) return;
+        out.push({ id: code, name: name, geom: { type: 'MultiPolygon', coordinates: polys, noRings: true },
+                   difficulty: tieredDifficulty(p, code, easy, medium) });
+      });
+      return out;
+    } },
+  { name: SEA_CATEGORY, typ: 'hav', label: 'Hav', src: MARINE_SRC,
+    one: 'hav', many: 'hav', question: 'Vilket hav?', hint: '', color: SEA_HIGHLIGHT_COLOR, zoom: null,
+    parse: function(gj){
+      var byName = {}, out = [];   // features with the same name are merged into one item
+      (gj.features || []).forEach(function(ft){
+        var p = ft.properties || {}, name = p.name_sv || p.name_en,
+            polys = polygonsOf(ft.geometry).map(function(poly){ return poly.map(densify); });
+        if(!name || !polys.length) return;
+        var s = byName[name] || (byName[name] = { p: p, polys: [] });
+        s.polys = s.polys.concat(polys);
+      });
+      Object.keys(byName).forEach(function(name){
+        var p = byName[name].p, kind = String(p.featurecla).toLowerCase();
+        out.push({ id: String(p.name_en || name), name: name,
+                   geom: { type: 'MultiPolygon', coordinates: byName[name].polys, noRings: true },
+                   difficulty: p[DIFFICULTY_FIELD],
+                   question: kind === 'ocean' || kind === 'sea' ? 'Vilket hav?' : 'Vilket vattenområde?' });
+      });
+      return out;
+    } }
+];
+REGION_CATEGORIES.forEach(function(c){ c.list = []; c.state = 'loading'; c.flags = false; });
+// Every category shown under "Övrig", by menu name (the pin game adds its own just below)
+var OTHER_CATEGORIES = {};
+REGION_CATEGORIES.forEach(function(c){ OTHER_CATEGORIES[c.name] = c; });
 
 // Categories for the pin game (Huvudstäder), shown under "Övrig" like the sea and region categories of the country game.
 // An item in platser.js belongs to a category when its  typ  equals the category's typ. The place name goes in  stad,
@@ -165,14 +238,12 @@ var PIN_CATEGORIES = [
   { name: 'Större städer', typ: 'stad', one: 'stad', many: 'städer' }
   // , { name: 'Berg', typ: 'berg', one: 'berg', many: 'berg' }
 ];
-PIN_CATEGORIES.forEach(function(p){ OTHER_CATEGORIES[p.name] = { one: p.one, many: p.many, question: '', hint: '' }; });
+PIN_CATEGORIES.forEach(function(p){ OTHER_CATEGORIES[p.name] = p; });
 function pinCategoryOf(c){
   var t = c[TYPE_FIELD];
   for(var i = 0; i < PIN_CATEGORIES.length; i++) if(t === PIN_CATEGORIES[i].typ) return PIN_CATEGORIES[i];
   return null;
 }
-// The menu category of an item: its own category, otherwise its continent
-function categoryOf(c){ var p = pinCategoryOf(c); return p ? p.name : c[CONTINENT_FIELD]; }
 // Unit word for the results note: "städer" for capitals, the category's word when all places belong to one, otherwise "platser"
 function pinUnit(pool){
   if(pool.every(isCapital)) return 'städer';
@@ -197,6 +268,9 @@ var COUNTRY_MIN_Z = 2.05;     // closest zoom for a country question (small coun
 var COUNTRY_ZOOM_OUT = 1.65;  // how much room around a country (1 = the country fills the view, higher = more surroundings)
 var HIGHLIGHT_RES = 2048;    // width of the highlight texture in pixels (height is half)
 var HIGHLIGHT_COLOR = '#8cff9e';   // light green (also used for the arrow that points back to the country)
+var PARENT_STR = 0.08;       // colour fill over the whole parent country around a subregion (0 = none)
+var PARENT_LIT = 0.5;        // how much of the outside-dimming is lifted over the parent country (0 = none, 1 = all)
+var PARENT_BORDER_OPACITY = 0.3;   // opacity of the parent country's border line
 var HIGHLIGHT_STR = 0.3;     // strength of the colour fill inside the country (0 = border only)
 var DIM_OUTSIDE = 0.8;       // brightness of everything outside the country while it is shown (1 = no dimming)
 
@@ -211,6 +285,10 @@ var COUNTRY_DIFFICULTY_FIELD = 'landsvårighet';   // optional per-country diffi
 
 /* ---------- 2. QUESTIONS: edit platser.js, not this file ---------- */
 var CITIES = window.PLATSER || [];
+// Every item carries ONE progress key, set once when the item is created: 'Stockholm|Sverige' for places,
+// 'land:Sverige' for countries (makeCountryItem), 'stat:US-CA' for regions (loadRegionCategory).
+// A country and its capital are separate items with separate progress.
+CITIES.forEach(function(c){ c.key = c.stad + '|' + c.land; });
 
 /* ---------- 3. HELPERS ---------- */
 function $(id){ return document.getElementById(id); }
@@ -370,11 +448,11 @@ function ringSegments(g, pos){
 // Draws the highlight mask on an equirectangular canvas (x = longitude, y = latitude), the same projection the globe
 // shader reads it in. Red = the country (tinted, not dimmed), green = the area inside a small country's ring (not dimmed).
 // null clears it.
-function drawCountry(ctx, W, H, geom){
+function drawCountry(ctx, W, H, geom, parent){
   ctx.clearRect(0, 0, W, H);
   var polys = polygonsOf(geom); if(!polys.length && !(geom && geom.type === 'Point')) return;
   var X = function(lon){ return (lon + 180)/360*W; }, Y = function(lat){ return (90 - lat)/180*H; };
-  ctx.globalCompositeOperation = 'lighter';   // the channels add up where they overlap
+  ctx.globalCompositeOperation = 'lighter'; if(parent){ ctx.beginPath(); polygonsOf(parent).forEach(function(poly){ poly.forEach(function(ring){ ring.forEach(function(p, i){ if(i) ctx.lineTo(X(p[0]), Y(p[1])); else ctx.moveTo(X(p[0]), Y(p[1])); }); ctx.closePath(); }); }); ctx.fillStyle = 'rgb(0,0,255)'; ctx.fill('evenodd'); }   // the channels add up where they overlap
   ctx.fillStyle = 'rgb(0,255,0)';
   smallRings(geom).forEach(function(g){
     var ll = latlon(g.ctr), ry = g.rad/R*H/180, rx = ry/Math.max(Math.cos(ll.lat*R), 0.05);
@@ -487,6 +565,13 @@ function buildStars(pxRatio){
   return sky;
 }
 
+// The texture of the month last loaded in full, if that is not the current month (otherwise null)
+function oldMonthTexture(){
+  if(!TEXTURE_MONTHLY) return null;
+  var cur = ('0' + (new Date().getMonth() + 1)).slice(-2), last = null;
+  try{ last = localStorage.getItem(TEXMONTH_KEY); }catch(e){}
+  return last && /^\d\d$/.test(last) && last !== cur ? TEXTURE_DIR + 'earth_' + last + '.avif' : null;
+}
 function textureList(){
   var m = ('0' + (new Date().getMonth() + 1)).slice(-2);
   return TEXTURE_MONTHLY ? [TEXTURE_DIR + 'earth_' + m + '.avif', TEXTURE_SRC] : [TEXTURE_SRC];
@@ -576,7 +661,7 @@ function createGlobe(host, onPlace){
     sh.uniforms.sunDir = sunU; sh.uniforms.night = nightU;
     sh.uniforms.lightsMap = lightsU; sh.uniforms.lightStr = lightStrU;
     sh.uniforms.hiMap = hiU; sh.uniforms.hiOn = hiOnU; sh.uniforms.hiCol = hiColU;
-    sh.uniforms.hiStr = { value: HIGHLIGHT_STR }; sh.uniforms.dimOut = { value: DIM_OUTSIDE };
+    sh.uniforms.hiStr = { value: HIGHLIGHT_STR }; sh.uniforms.parStr = { value: PARENT_STR }; sh.uniforms.parLit = { value: PARENT_LIT }; sh.uniforms.dimOut = { value: DIM_OUTSIDE };
     sh.vertexShader = sh.vertexShader
       .replace('void main() {', 'varying vec3 vObjN;\nvoid main() {')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjN=normalize(position);');
@@ -584,7 +669,7 @@ function createGlobe(host, onPlace){
       .replace('void main() {',
         'varying vec3 vObjN;\nuniform vec3 sunDir;\nuniform float night;\n' +
         'uniform sampler2D lightsMap;\nuniform float lightStr;\nuniform sampler2D hiMap;\n' +
-        'uniform vec3 hiCol;\nuniform float hiStr, dimOut, hiOn;\n' +
+        'uniform vec3 hiCol;\nuniform float hiStr, dimOut, hiOn, parStr, parLit;\n' +
         'void main() {')
       .replace('#include <dithering_fragment>',
         '#include <dithering_fragment>\n' +
@@ -598,9 +683,9 @@ function createGlobe(host, onPlace){
         'gl_FragColor.rgb += lit * dark * lightStr;\n' +
         // country highlight on top, after the night shading, so it is visible on the night side too
         'vec4 hi = texture2D(hiMap,luv);\n' +
-        'float tint = hi.r * hi.a, spot = max(hi.r, hi.g) * hi.a;\n' +
-        'gl_FragColor.rgb *= mix(dimOut, 1.0, max(spot, 1.0 - hiOn));\n' +   // dim everything outside the country
-        'gl_FragColor.rgb = mix(gl_FragColor.rgb, hiCol, tint * hiStr);');
+        'float tint = hi.r * hi.a, spot = max(hi.r, hi.g) * hi.a, par = hi.b * hi.a;\n' +
+        'gl_FragColor.rgb *= mix(dimOut, 1.0, max(max(spot, par * parLit), 1.0 - hiOn));\n' +   // dim everything outside the country
+        'gl_FragColor.rgb = mix(gl_FragColor.rgb, hiCol, max(tint * hiStr, par * parStr));');
   };
   var globe = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), mat);
   sc.add(globe);
@@ -804,7 +889,44 @@ function createGlobe(host, onPlace){
   }
   function kick(){ G.keep = 2; if(!G.raf) G.raf = requestAnimationFrame(frame); }
 
-  var preview = null;
+  var preview = null, texFull = false, detailNote = null;
+  // Full texture arrived (or everything failed): drop the note and remember which month's file is now cached
+  function fullTexDone(url){
+    texFull = true; hideDetailNote();
+    try{ var m = /earth_(\d\d)\.avif$/.exec(url); if(m) localStorage.setItem(TEXMONTH_KEY, m[1]); }catch(e){}
+  }
+  // New month: show last month's (cached) texture while this month's downloads. Held in `preview`, so the
+  // normal code disposes it when the real texture is ready.
+  function startInterim(){
+    var old = oldMonthTexture(); if(!old) return;
+    var done = loadLog('Jordtextur (förra månaden)', old);
+    new THREE.TextureLoader().load(old, function(t){
+      done();
+      if(texFull){ t.dispose(); return; }   // the new one won the race
+      t.generateMipmaps = true; t.minFilter = THREE.LinearFilter;
+      t.anisotropy = ren.capabilities.getMaxAnisotropy();
+      if(preview) preview.dispose();
+      preview = t; mat.map = t; mat.needsUpdate = true; kick();
+    });
+  }
+  function showDetailNote(){
+    setTimeout(function(){
+      if(texFull || detailNote) return;
+      detailNote = document.createElement('div');
+      detailNote.textContent = 'Laddar mer detalj...';
+      detailNote.setAttribute('role', 'status');
+      detailNote.style.cssText = 'position:fixed;left:50%;bottom:max(6px,env(safe-area-inset-bottom));transform:translateX(-50%);' +
+        'z-index:1000;padding:4px 12px;border-radius:12px;background:rgba(0,0,0,.55);color:#fff;' +
+        'font:12px/1.3 system-ui,sans-serif;pointer-events:none;transition:opacity .4s;opacity:0';
+      document.body.appendChild(detailNote);
+      requestAnimationFrame(function(){ if(detailNote) detailNote.style.opacity = 1; });
+    }, DETAIL_NOTE_DELAY);
+  }
+  function hideDetailNote(){
+    if(!detailNote) return;
+    var n = detailNote; detailNote = null; n.style.opacity = 0;
+    setTimeout(function(){ n.remove(); }, 450);
+  }
   // The preview goes first and alone; the large textures start when it has loaded (or failed)
   function loadPreview(){
     var done = loadLog('Förhandsbild', PREVIEW_TEXTURE);
@@ -821,10 +943,11 @@ function createGlobe(host, onPlace){
   }
   function loadTex(i){
     i = i || 0; var list = textureList();
+    if(!i){ showDetailNote(); startInterim(); }
     var done = loadLog('Jordtextur', list[i]);
     new THREE.TextureLoader().load(list[i], function(t){
       done();
-      warmSounds();
+      warmSounds(); fullTexDone(list[i]);
       t.generateMipmaps = true; t.minFilter = THREE.LinearFilter;
       t.anisotropy = ren.capabilities.getMaxAnisotropy();
       mat.map = t; mat.needsUpdate = true;
@@ -836,6 +959,7 @@ function createGlobe(host, onPlace){
       loadNight();   // the lights come last
     }, undefined, function(){
       if(i + 1 < list.length) return loadTex(i + 1);   // e.g. this month's file is missing: use the default texture
+      texFull = true; hideDetailNote();
       if(!preview) mat.color.set(0x9fc3d6);   // with a preview on screen, keep it untinted
       cv.style.opacity = 1; kick();
       loadNight();   // the day texture failed: the lights are still loaded
@@ -894,16 +1018,21 @@ function createGlobe(host, onPlace){
   };
 
   // Highlight one country (a GeoJSON geometry), or none with null
-  var border = null;
-  G.highlight = function(geom, color){
+  var border = null, parentBorder = null;
+  G.highlight = function(geom, color, parent){
     hiColU.value.set(color || HIGHLIGHT_COLOR);
     if(border){ globe.remove(border); border.geometry.dispose(); border.material.dispose(); border = null; }
     if(geom){
       border = new THREE.LineSegments(borderGeometry(geom), new THREE.LineBasicMaterial({ color: color || HIGHLIGHT_COLOR }));
       globe.add(border);   // child of the globe, so it turns with it; the globe hides the part on the far side
     }
+    if(parentBorder){ globe.remove(parentBorder); parentBorder.geometry.dispose(); parentBorder.material.dispose(); parentBorder = null; }
+    if(geom && parent){
+      parentBorder = new THREE.LineSegments(borderGeometry(parent), new THREE.LineBasicMaterial({ color: color || HIGHLIGHT_COLOR, transparent: true, opacity: PARENT_BORDER_OPACITY }));
+      globe.add(parentBorder);
+    }
     hiOnU.value = geom ? 1 : 0;
-    drawCountry(hiCtx, hiCv.width, hiCv.height, geom);
+    drawCountry(hiCtx, hiCv.width, hiCv.height, geom, geom ? parent : null);
     hiTex.needsUpdate = true; kick();
   };
 
@@ -986,20 +1115,121 @@ var gameType = (function(){
   try{ var v = localStorage.getItem(GAME_TYPE_KEY); if(GAME_TYPES.some(function(t){ return t.id === v; })) return v; }catch(e){}
   return DEFAULT_TYPE;
 })();
-function isCountryGame(){ return gameType === 'land'; }
+/* --- Game types as strategy objects ---
+   The rest of the file asks `game` what to do instead of checking which game is being played.
+   Both games provide the same members:
+     id, bodyClass, smoothReset, othersSwitch, modesTitle, progressLabel, scoreLabel, colName, colValue
+     lead()                text under the menu title           emptyText()          text on an empty category card
+     groupLabel(k)         menu label of a continent           unitWord(n)          'land' / 'länder', 'stad' / 'städer'
+     poolUnit(pool)        unit word for the results note      items()              every item of the game
+     trackedItems()        the items the progress bar counts   isLoading()          item lists still downloading
+     categoryOf(c)         menu group of an item               inPlay(c)            filter besides the difficulty level
+     difficultyRaw(c)      the item's difficulty value         startView(mode, c)   camera for the first question
+     beforeNext()          camera between questions            present(c)           put question c on the screen
+     check()               main button, a guess is waiting     resultCell(r)        cell in the results table
+   A third game = another object with these members, an entry in GAME_TYPES and one in GAMES. */
+var CountryGame = {
+  id: 'land', bodyClass: true, smoothReset: false, othersSwitch: false,
+  modesTitle: 'Länder', progressLabel: 'Framsteg länder', scoreLabel: 'rätt svar', colName: 'Land', colValue: 'Svar',
+  lead: function(){ return 'Lär dig känna igen världens länder, tio länder per omgång.'; },
+  emptyText: function(){
+    return countriesState === 'loading' ? 'Laddar länder…'
+         : countriesState === 'error' ? 'Kunde inte ladda ' + COUNTRIES_SRC
+         : 'Inga länder med de här inställningarna';
+  },
+  groupLabel: function(k){ return genitive(k) + ' länder'; },
+  unitWord: function(n){ return n === 1 ? 'land' : 'länder'; },
+  poolUnit: function(pool){   // all items of one category: that category's word, otherwise 'länder'
+    var first = pool[0].cat;
+    return pool.every(function(c){ return c.cat === first; }) ? first.many : 'länder';
+  },
+  items: function(){ return COUNTRY_LIST.concat(regionItems()); },
+  trackedItems: function(){ return this.items(); },
+  isLoading: function(){ return countriesState === 'loading' || regionsLoading(); },
+  categoryOf: function(c){ return c[CONTINENT_FIELD]; },
+  inPlay: function(){ return true; },
+  difficultyRaw: function(c){ return c[COUNTRY_DIFFICULTY_FIELD] != null ? c[COUNTRY_DIFFICULTY_FIELD] : c[DIFFICULTY_FIELD]; },
+  startView: function(mode){ return mode.view; },
+  beforeNext: function(){ G.next(currentMode.view); },
+  present: function(c){
+    var cat = c.cat, info = infoOf(c), hiColor = colorOf(cat);
+    $('city').textContent = c.question || cat.question;
+    $('hint').textContent = cat.hint != null ? cat.hint : (c[CONTINENT_FIELD] || '');
+    $('msg').textContent = '';
+    $('btn').hidden = true;   // the country game moves on by itself
+    G.pinOff = true;
+    G.highlight(info.geom, hiColor, info.parent);
+    $('arrow').style.color = hiColor;
+    G.flyTo(info.view);
+    arrowView = info.view;
+    var fc = cat.flags ? flagCode(c.land) : null;
+    if(fc) new Image().src = FLAG_DIR + fc + '.svg';
+    $('choices').classList.add('waiting');   // before the new names go in, so they never flash
+    $('choices').innerHTML = choicesFor(c).map(function(n, k){
+      return '<button type="button" data-n="' + esc(n) + '"><span class="k">' + (k+1) + '</span>' + esc(n) + '</button>';
+    }).join('');
+    $('choices').hidden = false;
+    G.setLift(choicesLift());
+    // Hidden (but keeping their place) while the camera flies, so the player can try to recognise the country first
+    clearTimeout(revealId);
+    G.onLand = function(){ revealId = setTimeout(function(){ $('choices').classList.remove('waiting'); }, CHOICES_DELAY); };
+  },
+  check: function(){},   // answers come from the buttons (answerCountry), not from the main button
+  resultCell: function(r){ return '<span role="img" aria-label="' + (r.ok ? 'Rätt' : 'Fel') + '">' + (r.ok ? '✓' : '✗') + '</span>'; }
+};
+
+var PinGame = {
+  id: 'stad', bodyClass: false, smoothReset: true, othersSwitch: true,
+  modesTitle: 'Huvudstäder', progressLabel: 'Framsteg platser', scoreLabel: 'inom ' + CORRECT_KM + ' km', colName: 'Plats', colValue: 'Avstånd',
+  lead: function(){
+    return othersActive() ? 'Lär dig var världens städer ligger, tio städer per omgång.'
+                          : 'Lär dig var världens huvudstäder och andra platser ligger, tio per omgång.';
+  },
+  emptyText: function(){ return 'Inga städer med de här inställningarna'; },
+  groupLabel: function(k){ return genitive(k) + (othersActive() ? ' städer' : ' huvudstäder'); },
+  unitWord: function(n){ return n === 1 ? 'stad' : 'städer'; },
+  poolUnit: pinUnit,
+  items: function(){ return CITIES; },
+  trackedItems: function(){ return CITIES.filter(function(c){ return SHOW_OTHERS_SWITCH || isCapital(c) || !!pinCategoryOf(c); }); },
+  isLoading: function(){ return false; },
+  // The menu category of a place: its own category (PIN_CATEGORIES), otherwise its continent
+  categoryOf: function(c){ var p = pinCategoryOf(c); return p ? p.name : c[CONTINENT_FIELD]; },
+  inPlay: function(c){ return othersOn || isCapital(c) || !!pinCategoryOf(c); },
+  difficultyRaw: function(c){ return c[DIFFICULTY_FIELD]; },
+  startView: function(mode, first){ return firstPinView(first) || mode.view; },
+  beforeNext: function(){ G.next(undefined, true); },
+  present: function(c){
+    $('city').textContent = c.stad; $('hint').textContent = c.land;
+    $('msg').textContent = 'Tryck på jordgloben för att sätta din nål.';
+    $('btn').textContent = 'Kontrollera svar'; $('btn').hidden = false;
+    G.pinOff = false; G.highlight(null); arrowView = null; G.setLift(0);
+    $('choices').hidden = true;
+  },
+  check: function(){ checkPin(); },
+  resultCell: function(r){ return fmt(r.km) + ' km'; }
+};
+
+var GAMES = { land: CountryGame, stad: PinGame };   // keyed by the ids in GAME_TYPES
+var game = GAMES[gameType];
 
 /* --- Countries from ne_50m_admin_0_countries.json. A country is represented by its capital's entry in platser.js,
        so it gets the capital's difficulty and continent. --- */
-var STATE_LIST = [], statesState = 'loading', marineState = 'loading';
-var COUNTRY = {}, COUNTRY_LIST = [], countriesState = 'loading';   // COUNTRY[land] = { geom, view }
-function items(){ return isCountryGame() ? COUNTRY_LIST.concat(STATE_LIST) : CITIES; }
-function infoOf(c){ return COUNTRY[c.key || c.land]; }   // { geom, view } of a country or a state
+var COUNTRY = {}, COUNTRY_LIST = COUNTRY_CAT.list, countriesState = 'loading';   // COUNTRY[item.key] = { geom, view }
+function regionItems(){ return [].concat.apply([], REGION_CATEGORIES.map(function(c){ return c.list; })); }
+function regionsLoading(){ return REGION_CATEGORIES.some(function(c){ return c.state === 'loading'; }); }
+function colorOf(cat){ return cat.color || HIGHLIGHT_COLOR; }
+function items(){ return game.items(); }
+function infoOf(c){ return COUNTRY[c.key]; }   // { geom, view } of a country or a region
 function isOtherCat(id){ return !!OTHER_CATEGORIES[id]; }
+// A country is its own item (a copy of its capital's entry, so it keeps the capital's continent and difficulty)
+function countryKey(c){ return 'land:' + c.land; }
+function makeCountryItem(c){ var it = Object.assign({}, c); it.key = countryKey(c); it.cat = COUNTRY_CAT; return it; }
 
 // Centre and zoom for a country: framed on its largest land mass (so France is not zoomed out to fit French Guiana)
 // Centre and zoom for a country. Framed on its largest land mass plus other large parts nearby
 // (both halves of Malaysia, the big islands of Indonesia), but not on far-away ones (Alaska, French Guiana).
 var MAIN_PART_SHARE = 0.25, MAIN_PART_DEG = 30;
+var SCATTER_ZOOM_OUT = 1.5;   // room around small countries made of several far-apart island groups (Kiribati, Micronesia)
 function countryView(geom){
   if(geom.type === 'Point'){
     var pc = vec(geom.coordinates[1], geom.coordinates[0]);
@@ -1010,7 +1240,8 @@ function countryView(geom){
     p[0].forEach(function(q){ sum.add(vec(q[1], q[0])); });
     return { ring: p[0], area: ringArea(p[0]), mid: sum.normalize() };
   }).sort(function(a, b){ return b.area - a.area; });
-  var main = parts.filter(function(p){
+  var scattered = smallRings(geom).length > 1,   // small country with more than one island group: frame them all
+      main = scattered ? parts : parts.filter(function(p){
         return p.area >= parts[0].area*MAIN_PART_SHARE && angleBetween(p.mid, parts[0].mid) <= MAIN_PART_DEG*R;
       }),
       points = [].concat.apply([], main.map(function(p){ return p.ring; })),
@@ -1023,7 +1254,7 @@ function countryView(geom){
       th = vs.reduce(function(m, v){ return Math.max(m, angleBetween(ctr, v)); }, 0),
       ew = vs.reduce(function(m, v){ return Math.max(m, Math.asin(Math.min(1, Math.abs(v.dot(east))))); }, 0),
       north = points.reduce(function(m, q){ return q[1] > m[1] ? q : m; });
-  return { lat: ll.lat, lon: ll.lon, z: clamp(fitZ(Math.min(1.4, th*(main.length > 1 ? 1.3 : COUNTRY_ZOOM_OUT))), COUNTRY_MIN_Z, DEFZ),
+  return { lat: ll.lat, lon: ll.lon, z: clamp(fitZ(Math.min(1.4, th*(scattered ? SCATTER_ZOOM_OUT : main.length > 1 ? 1.3 : COUNTRY_ZOOM_OUT))), COUNTRY_MIN_Z, DEFZ),
            ctr: ctr, north: vec(north[1], north[0]), ew: ew };
 }
 // Narrow (portrait) screens: zoom out further if the country would not fit sideways
@@ -1044,12 +1275,13 @@ function loadCountries(){
         if(v && polygonsOf(ft.geometry).length) byName[norm(v)] = ft;
       });
     });
+    COUNTRY_FEATURES = byName;
     var feats = (gj.features || []).filter(function(ft){ return polygonsOf(ft.geometry).length; }),
         used = [], capitals = [], seen = {}, byCoord = [], missing = [];
     CITIES.forEach(function(c){ if(isCapital(c) && !seen[c.land]){ seen[c.land] = 1; capitals.push(c); } });
     function claim(c, ft){
       used.push(ft);
-      COUNTRY[c.land] = { geom: ft.geometry, view: countryView(ft.geometry) };
+      COUNTRY[countryKey(c)] = { geom: ft.geometry, view: countryView(ft.geometry) };
     }
     // 1. By name
     capitals.forEach(function(c){
@@ -1065,7 +1297,7 @@ function loadCountries(){
       return b;
     });
     capitals.forEach(function(c){
-      if(COUNTRY[c.land]) return;
+      if(COUNTRY[countryKey(c)]) return;
       var best = null, bestKm = MATCH_KM, pad = MATCH_KM/111 + 0.5;
       feats.forEach(function(ft, i){
         var b = bbox[i];
@@ -1081,12 +1313,12 @@ function loadCountries(){
         var pr = best.properties || {};
         byCoord.push(c.land + ' → ' + (pr.NAME_SV || pr.name_sv || pr.NAME || pr.name || '?'));
       } else {   // not in the file at all (e.g. Tuvalu in the 50m data): a ring around the capital instead
-        COUNTRY[c.land] = { geom: { type: 'Point', coordinates: [c.lon, c.lat] } };
-        COUNTRY[c.land].view = countryView(COUNTRY[c.land].geom);
+        COUNTRY[countryKey(c)] = { geom: { type: 'Point', coordinates: [c.lon, c.lat] } };
+        COUNTRY[countryKey(c)].view = countryView(COUNTRY[countryKey(c)].geom);
         missing.push(c.land);
       }
     });
-    capitals.forEach(function(c){ if(COUNTRY[c.land]) COUNTRY_LIST.push(c); });
+    capitals.forEach(function(c){ if(COUNTRY[countryKey(c)]) COUNTRY_LIST.push(makeCountryItem(c)); });
     console.info('Länder: ' + COUNTRY_LIST.length + ' av ' + capitals.length + ' huvudstäder fick en landsform.');
     if(byCoord.length) console.info('Matchade via huvudstadens position (kontrollera gärna): ' + byCoord.join(', '));
     if(missing.length) console.info('Ingen landsform i ' + COUNTRIES_SRC + ', visas som en ring runt huvudstaden: ' + missing.join(', '));
@@ -1098,24 +1330,43 @@ function loadCountries(){
   }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
 }
 
-// US states from US_STATES_SRC: each becomes an item like a country (name in land, no capital), in the category STATES_CATEGORY
-function loadStates(){
-  timedJson('Delstater', US_STATES_SRC).then(function(gj){
-    (gj.features || []).forEach(function(ft){
-      var p = ft.properties || {}, name = p.name_sv || p.name_en || p.name, iso = p.iso_3166_2 || name;
-      if(!name || !polygonsOf(ft.geometry).length) return;
-      var view = countryView(ft.geometry), key = 'stat:' + iso, st = String(iso).replace(/^US-/, ''),
-          d = p[DIFFICULTY_FIELD] != null ? p[DIFFICULTY_FIELD] : US_EASY.indexOf(st) >= 0 ? 0.2 : US_MEDIUM.indexOf(st) >= 0 ? 0.5 : 0.9;
-      COUNTRY[key] = { geom: ft.geometry, view: view };
-      var it = { land: name, stad: '', typ: 'stat', key: key, lat: view.lat, lon: view.lon };
-      it[CONTINENT_FIELD] = STATES_CATEGORY; it[DIFFICULTY_FIELD] = d;
-      STATE_LIST.push(it);
+// One loader for every region category of the registry: fetch the file, let the category's parse() turn it into
+// { id, name, geom, difficulty }, then build the item the same way for all of them.
+var COUNTRY_FEATURES = {};   // lower-case name -> Natural Earth feature, filled by loadCountries
+// The parent country of a region category as one geometry (or null)
+function parentGeometry(cat){
+  if(!cat.parent) return null;
+  var norm = function(s){ return String(s).trim().toLowerCase(); }, feats = [];
+  function add(names){
+    for(var i = 0; i < names.length; i++){
+      var ft = COUNTRY_FEATURES[norm(names[i])];
+      if(ft){ if(feats.indexOf(ft) < 0) feats.push(ft); return true; }
+    }
+    return false;
+  }
+  if(!add(cat.parent)){ console.info('Hittade ingen landsform att tona fram runt ' + cat.name + ' (' + cat.parent.join(', ') + ')'); return null; }
+  (cat.parentAlso || []).forEach(function(n){ add([n]); });
+  return { type: 'MultiPolygon', noRings: true,
+           coordinates: [].concat.apply([], feats.map(function(f){ return polygonsOf(f.geometry); })) };
+}
+
+function loadRegionCategory(cat){
+  return timedJson(cat.label, cat.src).then(function(gj){
+    cat.parentGeom = parentGeometry(cat);
+    cat.parse(gj).forEach(function(r){
+      var view = countryView(r.geom), key = cat.typ + ':' + r.id;
+      if(cat.zoom) view.z = cat.zoom;
+      COUNTRY[key] = { geom: r.geom, view: view, parent: cat.parentGeom || null };
+      var it = { land: r.name, stad: '', typ: cat.typ, key: key, cat: cat, lat: view.lat, lon: view.lon };
+      it[CONTINENT_FIELD] = cat.name; it[DIFFICULTY_FIELD] = r.difficulty;
+      if(r.question) it.question = r.question;
+      cat.list.push(it);
     });
-    processed('Delstater');
-    statesState = 'ok';
+    processed(cat.label);
+    cat.state = 'ok';
   }).catch(function(e){
-    statesState = 'error';
-    console.warn('Kunde inte ladda ' + fullUrl(US_STATES_SRC) + ': ' + e);
+    cat.state = 'error';
+    console.warn('Kunde inte ladda ' + fullUrl(cat.src) + ': ' + e);
   }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
 }
 
@@ -1135,33 +1386,6 @@ function tm35ToLonLat(p){
   return [27 + lon/R, lat/R];
 }
 
-// Finnish regions: items like the US states, in the category FI_CATEGORY
-function loadRegions(){
-  var easy = ['01', '02', '06', '19', '21'], medium = ['04', '09', '12', '13', '15', '17', '18'];
-  timedJson('Landskap', FI_REGIONS_SRC).then(function(gj){
-    (gj.features || []).forEach(function(ft){
-      var p = ft.properties || {}, name = p.NAMESWE || p.NAMEFIN, code = String(p.NATCODE);
-      var polys = polygonsOf(ft.geometry).map(function(poly){
-        return poly.map(function(ring){ return ring.map(tm35ToLonLat); });
-      });
-      if(!name || !polys.length) return;
-      var geom = { type: 'MultiPolygon', coordinates: polys, noRings: true },
-          view = countryView(geom), key = 'landskap:' + code;
-      view.z = FI_ZOOM;
-      COUNTRY[key] = { geom: geom, view: view };
-      var it = { land: name, stad: '', typ: 'landskap', key: key, lat: view.lat, lon: view.lon };
-      it[CONTINENT_FIELD] = FI_CATEGORY;
-      it[DIFFICULTY_FIELD] = p[DIFFICULTY_FIELD] != null ? p[DIFFICULTY_FIELD] : easy.indexOf(code) >= 0 ? 0.2 : medium.indexOf(code) >= 0 ? 0.5 : 0.9;
-      STATE_LIST.push(it);
-    });
-    processed('Landskap');
-  }).catch(function(e){
-    console.warn('Kunde inte ladda ' + fullUrl(FI_REGIONS_SRC) + ': ' + e);
-  }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
-}
-
-// Seas and oceans: items like the US states, in the category SEA_CATEGORY. Features with the same name are merged.
-// Difficulty comes from the property 'svårighet' of each feature.
 // Splits long edges in lon/lat, so the drawn border follows the same line as the filled area
 function densify(ring){
   var out = [ring[0]];
@@ -1172,37 +1396,9 @@ function densify(ring){
   }
   return out;
 }
-function loadSeas(){
-  timedJson('Hav', MARINE_SRC).then(function(gj){
-    var byName = {};
-    (gj.features || []).forEach(function(ft){
-      var p = ft.properties || {}, name = p.name_sv || p.name_en;
-      var polys = polygonsOf(ft.geometry).map(function(poly){ return poly.map(densify); });
-      if(!name || !polys.length) return;
-      var s = byName[name] || (byName[name] = { p: p, polys: [] });
-      s.polys = s.polys.concat(polys);
-    });
-    Object.keys(byName).forEach(function(name){
-      var p = byName[name].p, en = String(p.name_en || name), cla = String(p.featurecla).toLowerCase(),
-          geom = { type: 'MultiPolygon', coordinates: byName[name].polys, noRings: true },
-          view = countryView(geom), key = 'hav:' + en;
-      COUNTRY[key] = { geom: geom, view: view };
-      var it = { land: name, stad: '', typ: 'hav', key: key, lat: view.lat, lon: view.lon,
-                 question: cla === 'ocean' || cla === 'sea' ? 'Vilket hav?' : 'Vilket vattenområde?' };
-      it[CONTINENT_FIELD] = SEA_CATEGORY; it[DIFFICULTY_FIELD] = p[DIFFICULTY_FIELD];
-      STATE_LIST.push(it);
-    });
-    processed('Hav');
-    marineState = 'ok';
-  }).catch(function(e){
-    marineState = 'error';
-    console.warn('Kunde inte ladda ' + fullUrl(MARINE_SRC) + ': ' + e);
-  }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
-}
-
 // The right answer plus CHOICES-1 neighbours, picked at random among the DISTRACTOR_POOL nearest countries
 function choicesFor(c){
-  var group = c.typ === 'stat' || c.typ === 'landskap' || c.typ === 'hav' ? STATE_LIST.filter(function(o){ return o.typ === c.typ; }) : COUNTRY_LIST,   // states are mixed up with states, countries with countries
+  var group = c.cat.list,   // alternatives come from the same category: states with states, countries with countries
       me = infoOf(c).view.ctr,
       near = group.filter(function(o){ return o.land !== c.land; })
         .map(function(o){ return { land: o.land, d: angleBetween(me, infoOf(o).view.ctr) }; })
@@ -1281,7 +1477,7 @@ var level = (function(){
   return DEFAULT_LEVEL;
 })();
 function difficultyOf(c){
-  var v = isCountryGame() && c[COUNTRY_DIFFICULTY_FIELD] != null ? c[COUNTRY_DIFFICULTY_FIELD] : c[DIFFICULTY_FIELD],
+  var v = game.difficultyRaw(c),
       d = parseFloat(v);
   return isNaN(d) ? DEFAULT_DIFFICULTY : d;
 }
@@ -1290,20 +1486,18 @@ function inLevel(c){ return difficultyOf(c) <= LEVELS[level].max + 1e-9; }
 /* --- Capitals / other cities, saved in localStorage --- */
 function isCapital(c){ var t = c[TYPE_FIELD]; return !t || t === CAPITAL_VALUE; }
 var othersOn = SHOW_OTHERS_SWITCH && (function(){ try{ return localStorage.getItem(OTHERS_KEY) === '1'; }catch(e){ return false; } })();
-function othersActive(){ return !isCountryGame() && othersOn && CITIES.some(function(c){ return !isCapital(c); }); }   // on AND there is something to play
-function inPlay(c){ return inLevel(c) && (isCountryGame() || othersOn || isCapital(c) || !!pinCategoryOf(c)); }
+function othersActive(){ return othersOn && CITIES.some(function(c){ return !isCapital(c); }); }   // on AND there is something to play
+function inPlay(c){ return inLevel(c) && game.inPlay(c); }
 function renderOthers(){
   var others = CITIES.filter(function(c){ return !isCapital(c); }), atLevel = others.filter(inLevel).length, t = $('othersToggle');
-  $('othersSwitch').hidden = !SHOW_OTHERS_SWITCH || isCountryGame();
+  $('othersSwitch').hidden = !SHOW_OTHERS_SWITCH || !game.othersSwitch;
   t.disabled = !others.length;
   t.checked = othersActive();
   $('othersSwitch').classList.toggle('off', !others.length);
   $('othersHint').textContent = !others.length ? 'Inga andra städer tillagda ännu'
     : 'Städer som inte är huvudstäder (' + atLevel + (atLevel === 1 ? ' stad' : ' städer') + ' på den här nivån)';
-  $('menuLead').textContent = isCountryGame() ? 'Lär dig känna igen världens länder, tio länder per omgång.'
-                            : othersActive() ? 'Lär dig var världens städer ligger, tio städer per omgång.'
-                                             : 'Lär dig var världens huvudstäder och andra platser ligger, tio per omgång.';
-  $('modesTitle').textContent = isCountryGame() ? 'Länder' : 'Huvudstäder';
+  $('menuLead').textContent = game.lead();
+  $('modesTitle').textContent = game.modesTitle;
 }
 function renderSeg(seg, list, attr, isOn){
   if(!seg.children.length){   // built once, so the clicked button keeps focus when the menu is redrawn
@@ -1334,9 +1528,8 @@ var progress = (function(){
   }catch(e){ return {}; }
 })();
 function saveProgress(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(progress)); }catch(e){} }
-// Countries have their own progress ('land:Sverige'), separate from the capital ('Stockholm|Sverige')
-function cityKey(c){ return c.key ? c.key : isCountryGame() ? 'land:' + c.land : c.stad + '|' + c.land; }
-function entryOf(c){ return progress[cityKey(c)]; }
+// Progress is stored under item.key (see CITIES above, makeCountryItem and loadRegionCategory).
+function entryOf(c){ return progress[c.key]; }
 
 // Chance of remembering right now. Nothing is stored for forgetting: it is computed when needed.
 function recallProbability(e, now){
@@ -1378,7 +1571,7 @@ function updateEntry(e, points, now){
 
 // points: 1 = correct, 0.5 = near miss, 0 = wrong
 function learn(c, points){
-  var k = cityKey(c), now = Date.now(), before = progress[k],
+  var k = c.key, now = Date.now(), before = progress[k],
       oldStab = before ? before.stability : null,
       r = before ? recallProbability(before, now) : null;   // chance of remembering at the moment of the answer
   roundRecall.push(before ? recallNow(before, now) : null);   // recallNow: a city answered wrongly last time is not "known"
@@ -1472,19 +1665,17 @@ function viewFor(list){
 // One mode per continent (the checkboxes). The game itself is played on QUIZ: all checked continents together.
 function buildModes(){
   var src = items(),
-      empty = isCountryGame() && countriesState === 'loading' ? 'Laddar länder…'
-            : isCountryGame() && countriesState === 'error' ? 'Kunde inte ladda ' + COUNTRIES_SRC
-            : 'Inga städer med de här inställningarna';
+      empty = game.emptyText();
   // Group ALL items by continent first, so every continent stays in the menu even if the level leaves it empty
   var by = {}, modes = [];
   src.forEach(function(c){
-    var k = categoryOf(c); if(!k) return;
+    var k = game.categoryOf(c); if(!k) return;
     (by[k] = by[k] || []).push(c);
   });
   Object.keys(by).sort(function(a, b){ return a.localeCompare(b, 'sv'); }).forEach(function(k){
     var pool = by[k].filter(inPlay);
     modes.push({
-      id: k, label: isOtherCat(k) ? k : genitive(k) + (isCountryGame() ? ' länder' : othersActive() ? ' städer' : ' huvudstäder'),
+      id: k, label: isOtherCat(k) ? k : game.groupLabel(k),
       desc: pool.length ? '' : empty, pool: pool, all: by[k],
       view: viewFor(by[k])   // uses all cities of the continent, so it stays the same on every level
     });
@@ -1545,7 +1736,7 @@ function showMenu(){
 
 function unitOf(id, n){
   var o = OTHER_CATEGORIES[id];
-  return o ? (n === 1 ? o.one : o.many) : isCountryGame() ? (n === 1 ? 'land' : 'länder') : (n === 1 ? 'stad' : 'städer');
+  return o ? (n === 1 ? o.one : o.many) : game.unitWord(n);
 }
 function countText(n, id){ return n + ' ' + unitOf(id, n); }
 // Average chance of remembering the items right now (0..1)
@@ -1587,35 +1778,26 @@ function quizHtml(q){
 }
 
 /* --- Total mastery over all game types, levels and categories --- */
-// Per item: (chance of remembering, at least 0.5) x (stability on a log scale, full at MASTERY_TARGET_DAYS).
-// Never-seen items count as 0.
-function itemMastery(e, now){
-  if(!e) return 0;
-  var stability = clamp(Math.log(e.stability)/Math.log(MASTERY_TARGET_DAYS), 0, 1);
-  return Math.max(0.5, recallNow(e, now)) * stability;
-}
-// Progress in percent for one game type ('land' includes states and regions), or null while loading
+// Mean mastery of all items of a game, in percent. It uses cityMastery, the same formula as the menu cards and the
+// results screen. Never-seen items count as 0. null while the item lists are still downloading.
 var totalBefore = null;
-function totalMastery(type){
-  if(type === 'land' && (countriesState === 'loading' || statesState === 'loading' || marineState === 'loading')) return null;
-  var now = Date.now(),
-      keys = type === 'land'
-        ? COUNTRY_LIST.map(function(c){ return 'land:' + c.land; }).concat(STATE_LIST.map(function(c){ return c.key; }))
-        : CITIES.filter(function(c){ return SHOW_OTHERS_SWITCH || isCapital(c) || !!pinCategoryOf(c); }).map(function(c){ return c.stad + '|' + c.land; });
-  if(!keys.length) return null;
-  return keys.reduce(function(total, k){ return total + itemMastery(progress[k], now); }, 0)/keys.length*100;
+function totalMastery(g){
+  if(g.isLoading()) return null;
+  var now = Date.now(), list = g.trackedItems();
+  if(!list.length) return null;
+  return list.reduce(function(total, c){ return total + cityMastery(progress[c.key], now); }, 0)/list.length*100;
 }
 function oneDecimal(x){ return x.toLocaleString('sv', { minimumFractionDigits:1, maximumFractionDigits:1 }); }
 function renderMastery(){   // one bar, for the chosen game type
-  var pct = totalMastery(gameType), shown = pct === null ? 0 : Math.floor(pct*10)/10;
-  $('masteryLabel').textContent = isCountryGame() ? 'Framsteg länder' : 'Framsteg platser';
+  var pct = totalMastery(game), shown = pct === null ? 0 : Math.floor(pct*10)/10;
+  $('masteryLabel').textContent = game.progressLabel;
   $('masteryPct').textContent = pct === null ? '…' : oneDecimal(shown) + ' %';
   $('masteryFill').style.width = shown + '%';
   $('masteryBar').setAttribute('aria-valuenow', shown);
 }
 // Results screen: only the change during the round, next to the time
 function renderEndMastery(){
-  var pct = totalMastery(gameType);
+  var pct = totalMastery(game);
   $('rGain').hidden = pct === null || totalBefore === null;
   if($('rGain').hidden) return;
   var d = Math.round((pct - totalBefore)*10)/10;
@@ -1639,6 +1821,7 @@ function renderMenu(){
 $('typeSeg').addEventListener('click', function(e){
   var b = e.target.closest('button[data-t]'); if(!b) return;
   gameType = GAME_TYPES[+b.getAttribute('data-t')].id;
+  game = GAMES[gameType];
   try{ localStorage.setItem(GAME_TYPE_KEY, gameType); }catch(err){}
   renderMenu();
 });
@@ -1683,37 +1866,8 @@ function show(i){
   var c = order[i];
   $('count').textContent = (i+1) + ' / ' + order.length;
   $('btn').disabled = true;
-  document.body.classList.toggle('country', isCountryGame());
-  if(isCountryGame()){
-    var info = infoOf(c), oc = OTHER_CATEGORIES[c[CONTINENT_FIELD]];
-    $('city').textContent = c.question || (oc ? oc.question : 'Vilket land?'); $('hint').textContent = oc ? oc.hint : (c[CONTINENT_FIELD] || '');
-    $('msg').textContent = '';
-    $('btn').hidden = true;   // the country game moves on by itself
-    G.pinOff = true;
-    var hiColor = c.typ === 'hav' ? SEA_HIGHLIGHT_COLOR : HIGHLIGHT_COLOR;
-    G.highlight(info.geom, hiColor);
-    $('arrow').style.color = hiColor;
-    G.flyTo(info.view);
-    arrowView = info.view;
-    var fc = c.key ? null : flagCode(c.land);
-    if(fc) new Image().src = FLAG_DIR + fc + '.svg';
-    $('choices').classList.add('waiting');   // before the new names go in, so they never flash
-    $('choices').innerHTML = choicesFor(c).map(function(n, k){
-      return '<button type="button" data-n="' + esc(n) + '"><span class="k">' + (k+1) + '</span>' + esc(n) + '</button>';
-    }).join('');
-    $('choices').hidden = false;
-    G.setLift(choicesLift());
-    // Hidden (but keeping their place) while the camera flies, so the player can try to recognise the country first
-    clearTimeout(revealId);
-    $('choices').classList.add('waiting');
-    G.onLand = function(){ revealId = setTimeout(function(){ $('choices').classList.remove('waiting'); }, CHOICES_DELAY); };
-  } else {
-    $('city').textContent = c.stad; $('hint').textContent = c.land;
-    $('msg').textContent = 'Tryck på jordgloben för att sätta din nål.';
-    $('btn').textContent = 'Kontrollera svar'; $('btn').hidden = false;
-    G.pinOff = false; G.highlight(null); arrowView = null; G.setLift(0);
-    $('choices').hidden = true;
-  }
+  document.body.classList.toggle('country', game.bodyClass);
+  game.present(c);
 }
 
 // Pin game, first question: the camera goes to the continent given in the place's data field.
@@ -1727,7 +1881,7 @@ function startGame(mode){
   if(!mode.pool.length) return;
   clearTimeout(advanceId);
   currentMode = mode;
-  totalBefore = totalMastery(gameType);
+  totalBefore = totalMastery(game);
   masteryBefore = masteryInfo(mode.pool);   // for the "how much did it improve" figure on the results screen
   roundRecall = [];   // chance of remembering each item at the moment it was answered (null = new)
   order = pickWeighted(mode.pool, mode.rounds);
@@ -1743,11 +1897,11 @@ function startGame(mode){
   $('end').classList.remove('on'); document.body.classList.remove('ov');
   // One history entry for the whole game (results included), so the browser's back button returns to the menu
   if(!history.state || history.state.jgq !== 'game'){ try{ history.pushState({ jgq:'game' }, ''); }catch(e){} }
-  G.next(isCountryGame() ? mode.view : firstPinView(order[0]) || mode.view, !isCountryGame());
+  G.next(game.startView(mode, order[0]), game.smoothReset);
   show(0);
 }
 
-function check(){
+function checkPin(){
   var c = order[idx], g = G.guess, d = hav(g.lat, g.lon, c.lat, c.lon), acc = accuracy(d), ok = d < CORRECT_KM;
   var m = learn(c, pointsFor(d));
   results.push({ name:c.stad, km:d, acc:acc, ok:ok, m0:m.before, m1:m.after });
@@ -1771,12 +1925,9 @@ function answerCountry(pick){
     b.disabled = true;
     if(n === c.land) b.classList.add('right'); else if(n === pick) b.classList.add('wrong');
   });
-  flyTag(c.land, ok, infoOf(c).view, c.key ? null : flagCode(c.land));
+  flyTag(c.land, ok, infoOf(c).view, c.cat.flags ? flagCode(c.land) : null);
   clearTimeout(advanceId);
-  advanceId = setTimeout(function(){
-    if(idx < order.length-1){ idx++; G.next(currentMode.view); show(idx); }
-    else finish();
-  }, ok ? NEXT_DELAY_OK : NEXT_DELAY_WRONG);
+  advanceId = setTimeout(advance, ok ? NEXT_DELAY_OK : NEXT_DELAY_WRONG);
 }
 
 // Arrow at the screen edge pointing to the country when the player has turned it out of view. Updated every frame.
@@ -1819,7 +1970,7 @@ var FLAG_CODES = {
   'Vitryssland':'by', 'Burma':'mm', 'Myanmar':'mm', 'Elfenbenskusten':'ci', 'Republiken Kongo':'cg', 'Demokratiska republiken Kongo':'cd',
   'Kongo-Kinshasa':'cd', 'Kongo-Brazzaville':'cg', 'Förenta staterna':'us', 'Palestina':'ps', 'Vatikanstaten':'va',
   'Östtimor':'tl', 'Swaziland':'sz', 'Eswatini':'sz', 'Kap Verde':'cv', 'Nordmakedonien':'mk', 'Kosovo':'xk',
-  'Tonga':'to'
+  'Tonga':'to', 'Bhutan':'bt', 'Mikronesiska federationen':'fm'
 };
 var flagNames = null;
 function flagKey(name){
@@ -1851,11 +2002,25 @@ function addFlag(el, code){
 
 // Makes the floating name and its flag TAG_SCALE times the size given by the stylesheet
 function enlargeTag(el){
+  var TAG_SCALE = window.innerWidth < TAG_MOBILE_PX ? TAG_SCALE_MOBILE : TAG_SCALE_DESKTOP;
   var img = el.querySelector('img'), w = 0, h = 0;
   if(img){ var s = getComputedStyle(img); w = parseFloat(s.width) || 0; h = parseFloat(s.height) || 0; }   // measure first
   el.style.fontSize = parseFloat(getComputedStyle(el).fontSize)*TAG_SCALE + 'px';
   if(w) img.style.width = w*TAG_SCALE + 'px';
   if(h) img.style.height = h*TAG_SCALE + 'px';
+}
+
+// Lets a long name wrap and keeps the whole tag inside the screen (assumes the stylesheet centres it on `left`)
+function fitTag(el, x){
+  var W = document.documentElement.clientWidth || window.innerWidth, pad = 10;
+  el.style.boxSizing = 'border-box';
+  el.style.width = 'max-content';
+  el.style.maxWidth = (W - 2*pad) + 'px';
+  el.style.whiteSpace = 'normal';
+  el.style.textAlign = 'center';
+  el.style.overflowWrap = 'anywhere';
+  var half = el.offsetWidth/2;
+  el.style.left = clamp(x, half + pad, W - half - pad) + 'px';
 }
 
 function flyTag(text, ok, view, code){
@@ -1870,7 +2035,7 @@ function flyTag(text, ok, view, code){
   // With reduced motion there is no animation and so no animationend: remove it when its time is up
   setTimeout(function(){ el.remove(); }, (ok ? NEXT_DELAY_OK : NEXT_DELAY_WRONG) - 150);
   $('tags').appendChild(el);
-  enlargeTag(el);
+  enlargeTag(el); fitTag(el, a.x);
 }
 
 $('choices').addEventListener('click', function(e){
@@ -1885,40 +2050,43 @@ function setupInfo(show){
   box.hidden = !show;
   // the pulsing exclamation mark restarts every time, because the content is rebuilt
   if(show) box.innerHTML = '<span class="info-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg></span>' +
-    '<span>Du kan dessa ' + (!isCountryGame() ? pinUnit(currentMode.pool) : currentMode.pool.every(function(c){ return c.typ === 'landskap'; }) ? 'landskap' : currentMode.pool.every(function(c){ return c.typ === 'stat'; }) ? 'delstater' : currentMode.pool.every(function(c){ return c.typ === 'hav'; }) ? 'hav' : 'länder') + ' bra <b>just nu</b>, ' +
+    '<span>Du kan dessa ' + game.poolUnit(currentMode.pool) + ' bra <b>just nu</b>, ' +
     'och därför ökar framstegen långsamt. Kom tillbaka en annan dag så får du en större boost.</span>';
 }
 
 function finish(){
   clearInterval(timerId); clearTimeout(advanceId); tick();
-  var country = isCountryGame(),
-      right = results.filter(function(r){ return r.ok; }).length, allRight = right === results.length;
+  var right = results.filter(function(r){ return r.ok; }).length, allRight = right === results.length;
   play(allRight ? 'success' : 'verycorrect');
   $('choices').hidden = true;
   $('rTitle').textContent = currentMode.label;
   $('rScore').textContent = right + ' / ' + results.length;
-  $('rScoreLabel').textContent = country ? 'rätt svar' : 'inom ' + CORRECT_KM + ' km';
+  $('rScoreLabel').textContent = game.scoreLabel;
   $('rTime').textContent = clock(Date.now() - t0);
   var after = masteryInfo(currentMode.pool);
   // The note: only when every answer was right and every item was already well known when it was answered
   setupInfo(!after.gold && allRight && roundRecall.length > 0 &&
             roundRecall.every(function(r){ return r !== null && r >= SATURATED_RECALL; }));
-  $('rH1').textContent = country ? 'Land' : 'Plats';
-  $('rH2').textContent = country ? 'Svar' : 'Avstånd'; $('rH2').hidden = false;
+  $('rH1').textContent = game.colName;
+  $('rH2').textContent = game.colValue; $('rH2').hidden = false;
   $('rH3').hidden = true;
   $('rRows').innerHTML = results.map(function(r){
-    var cls = r.ok ? 'ok' : 'no',
-        value = country ? '<span role="img" aria-label="' + (r.ok ? 'Rätt' : 'Fel') + '">' + (r.ok ? '✓' : '✗') + '</span>' : fmt(r.km) + ' km';
-    return '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n ' + cls + '">' + value + '</td></tr>';
+    var cls = r.ok ? 'ok' : 'no';
+    return '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n ' + cls + '">' + game.resultCell(r) + '</td></tr>';
   }).join('');
   $('end').classList.add('on'); document.body.classList.add('ov');
   renderEndMastery();
 }
 
-$('btn').addEventListener('click', function(){
-  if(!G.locked){ if(G.guess) check(); }
-  else if(idx < order.length-1){ idx++; G.next(undefined, true); show(idx); }
+// Move on to the next question, or to the results. Used by the main button and by the country game's timer.
+function advance(){
+  clearTimeout(advanceId);
+  if(idx < order.length-1){ idx++; game.beforeNext(); show(idx); }
   else finish();
+}
+$('btn').addEventListener('click', function(){
+  if(!G.locked){ if(G.guess) game.check(); }
+  else advance();
 });
 $('again').addEventListener('click', function(){ startGame(currentMode); });
 $('toMenu').addEventListener('click', function(){
@@ -1962,9 +2130,7 @@ function boot(){
     showMenu();
     // In the background; the menu is redrawn as each file is ready. Countries first, so they get the whole connection.
     loadCountries().then(function(){
-      loadStates();
-      loadRegions();
-      loadSeas();
+      REGION_CATEGORIES.forEach(loadRegionCategory);
     });
   }catch(e){
     fail('Kunde inte starta', (e && e.message) ? e.message : String(e));
