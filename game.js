@@ -272,7 +272,7 @@ var PARENT_STR = 0.08;       // colour fill over the whole parent country around
 var PARENT_LIT = 0.5;        // how much of the outside-dimming is lifted over the parent country (0 = none, 1 = all)
 var PARENT_BORDER_OPACITY = 0.3;   // opacity of the parent country's border line
 var HIGHLIGHT_STR = 0.3;     // strength of the colour fill inside the country (0 = border only)
-var DIM_OUTSIDE = 0.8;       // brightness of everything outside the country while it is shown (1 = no dimming)
+var DIM_OUTSIDE = 0.9;       // brightness of everything outside the country while it is shown (1 = no dimming)
 
 var BORDER_R = 1.0015;       // border height above the surface (1 = surface)
 var MATCH_KM = 60;           // a capital that lies just outside every country shape (coast, small islands) is matched to the nearest shape within this distance
@@ -1130,7 +1130,7 @@ var gameType = (function(){
    A third game = another object with these members, an entry in GAME_TYPES and one in GAMES. */
 var CountryGame = {
   id: 'land', bodyClass: true, smoothReset: false, othersSwitch: false,
-  modesTitle: 'Länder', progressLabel: 'Framsteg länder', scoreLabel: 'rätt svar', colName: 'Land', colValue: 'Svar',
+  modesTitle: 'Länder', progressLabel: 'Framsteg', scoreLabel: 'rätt svar', colName: 'Land', colValue: 'Svar',
   lead: function(){ return 'Lär dig känna igen världens länder, tio länder per omgång.'; },
   emptyText: function(){
     return countriesState === 'loading' ? 'Laddar länder…'
@@ -1180,7 +1180,7 @@ var CountryGame = {
 
 var PinGame = {
   id: 'stad', bodyClass: false, smoothReset: true, othersSwitch: true,
-  modesTitle: 'Huvudstäder', progressLabel: 'Framsteg platser', scoreLabel: 'inom ' + CORRECT_KM + ' km', colName: 'Plats', colValue: 'Avstånd',
+  modesTitle: 'Huvudstäder', progressLabel: 'Framsteg', scoreLabel: 'inom ' + CORRECT_KM + ' km', colName: 'Plats', colValue: 'Avstånd',
   lead: function(){
     return othersActive() ? 'Lär dig var världens städer ligger, tio städer per omgång.'
                           : 'Lär dig var världens huvudstäder och andra platser ligger, tio per omgång.';
