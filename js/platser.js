@@ -196,7 +196,7 @@ var PLATSER = [
   { stad: "Suva",              land: "Fiji",                    världsdel: "Oceanien", lat: -18.14, lon: 178.44, svårighet: 0.55 },
   { stad: "South Tarawa",      land: "Kiribati",                världsdel: "Oceanien", lat:   1.33, lon: 172.98, svårighet: 0.95 },
   { stad: "Majuro",            land: "Marshallöarna",           världsdel: "Oceanien", lat:   7.09, lon: 171.38, svårighet: 0.90 },
-  { stad: "Palikir",           land: "Mikronesiens federerade stater", världsdel: "Oceanien", lat:  6.92, lon: 158.16, svårighet: 0.95 },
+  { stad: "Palikir",           land: "Mikronesiska federationen", världsdel: "Oceanien", lat:  6.92, lon: 158.16, svårighet: 0.95 },
   { stad: "Yaren",             land: "Nauru",                   världsdel: "Oceanien", lat:  -0.55, lon: 166.92, svårighet: 0.95 },
   { stad: "Wellington",        land: "Nya Zeeland",             världsdel: "Oceanien", lat: -41.29, lon: 174.78, svårighet: 0.15 },
   { stad: "Ngerulmud",         land: "Palau",                   världsdel: "Oceanien", lat:   7.50, lon: 134.62, svårighet: 0.95 },
