@@ -244,4 +244,5 @@ var PLATSER = [
     { stad: "Tel Aviv",           land: "Israel",         världsdel: "Asien",       typ: "stad", lat: 32.09,  lon: 34.78,   svårighet: 0.30 },
     { stad: "Auckland",           land: "Nya Zeeland",    världsdel: "Oceanien",    typ: "stad", lat: -36.85, lon: 174.76,  svårighet: 0.90 },
     { stad: "Perth",              land: "Australien",     världsdel: "Oceanien",    typ: "stad", lat: -31.95, lon: 115.86,  svårighet: 0.95 },
+    { stad: "Vasa",              land: "Finland",        världsdel: "Europa",      typ: "stad", lat: 63.10,  lon: 21.63,   svårighet: 0.10 },
 ];
