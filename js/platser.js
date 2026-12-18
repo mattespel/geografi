@@ -1,6 +1,6 @@
 var PLATSER = [
   { stad: 'Berlin', land: 'Tyskland', världsdel: 'Europa', lat: 52.52, lon: 13.40, svårighet: 0.05 },
-  { stad: 'Prag',   land: 'Tjeckien', världsdel: 'Europa', lat: 50.08, lon: 14.44, svårighet: 0.20 },
+  { stad: 'Prag',   land: 'Tjeckien', världsdel: 'Europa', lat: 50.08, lon: 14.44, svårighet: 0.50 },
   { stad: 'Tirana',             land: 'Albanien',           världsdel: 'Europa', lat: 41.33, lon:  19.82, svårighet: 0.50 },
   { stad: 'Andorra la Vella',   land: 'Andorra',            världsdel: 'Europa', lat: 42.51, lon:   1.52, svårighet: 0.85 },
   { stad: 'Jerevan',            land: 'Armenien',            världsdel: 'Europa', lat: 40.18, lon:  44.51, svårighet: 0.95 },
@@ -11,7 +11,7 @@ var PLATSER = [
   { stad: 'Sarajevo',           land: 'Bosnien-Hercegovina', världsdel: 'Europa', lat: 43.86, lon:  18.41, svårighet: 0.70 },
   { stad: 'Sofia',              land: 'Bulgarien',           världsdel: 'Europa', lat: 42.70, lon:  23.32, svårighet: 0.45 },
   { stad: 'Köpenhamn',          land: 'Danmark',             världsdel: 'Europa', lat: 55.68, lon:  12.57, svårighet: 0.15 },
-  { stad: 'Tallinn',            land: 'Estland',             världsdel: 'Europa', lat: 59.44, lon:  24.75, svårighet: 0.40 },
+  { stad: 'Tallinn',            land: 'Estland',             världsdel: 'Europa', lat: 59.44, lon:  24.75, svårighet: 0.30 },
   { stad: 'Helsingfors',        land: 'Finland',             världsdel: 'Europa', lat: 60.17, lon:  24.94, svårighet: 0.15 },
   { stad: 'Paris',              land: 'Frankrike',           världsdel: 'Europa', lat: 48.86, lon:   2.35, svårighet: 0.05 },
   { stad: 'Tbilisi',            land: 'Georgien',            världsdel: 'Europa', lat: 41.72, lon:  44.79, svårighet: 0.95 },
