@@ -14,7 +14,7 @@ window.JGQ_SETTINGS = {
     minZ: 1.4,            // closest camera distance
     maxZ: 8,               // farthest camera distance
     defZ: 4.3,             // default camera distance
-    revealZ: 1.4,          // closest zoom when both pins are revealed
+    revealZ: 1.5,          // closest zoom when both pins are revealed
     maxTilt: 1.55,         // radians: how far the globe may be tilted up or down
     maxDpr: 1.5,           // cap on the device pixel ratio (lower = faster on phones)
     markerScale: 0.8,      // size of the pins
@@ -108,17 +108,30 @@ window.JGQ_SETTINGS = {
     nextDelayWrong: 3000   // ... and after a wrong answer
   },
 
+  /* ---------- Flag game: match flags with country names ----------
+     Five flags on the left, five country names on the right. The player plays until every pair is right.
+     The flags are drawn like the questions of the other games (weighted by the spaced-repetition model, within the chosen
+     continents and difficulty level). A flag gets at most ONE lapse per round, however many wrong pairs it is part of. */
+  flags: {
+    count: 5,                          // flags per round
+    // Share of the normal gain for the 1st, 2nd, 3rd, 4th and 5th flag matched correctly: each one solved makes the
+    // rest easier, so it is worth less. Even the last one (found by elimination, but still clicked by the player) sticks a little.
+    gainSteps: [1, 0.8, 0.6, 0.4, 0.2],
+    missMs: 800,                       // how long a wrong (red) line stays on the screen
+    doneMs: 1500                       // celebration on the board before the results page
+  },
+
   /* ---------- Menu and interface ---------- */
   ui: {
     gameTypes: [
       { id: 'land', name: 'Länder' },    // the globe highlights a country and the player picks its name
-      { id: 'stad', name: 'Städer' }     // the player places a pin on the capital
+      { id: 'stad', name: 'Städer' },     // the player places a pin on the capital
+      { id: 'flagga', name: 'Flaggor' }  // the player matches five flags with five country names
     ],
     defaultType: 'land',                 // first visit
     defaultContinents: ['Europa'],       // checked the first time; categories are listed alphabetically
     recallBars: [0.45, 0.65, 0.85],      // a category card shows one bar per limit the average recall has reached
     showOthersSwitch: false,             // false = the "Andra städer" switch is hidden and only capitals are played
-    defaultTheme: 'dark',                // 'dark' | 'light'
     tagMobilePx: 600,                    // screens narrower than this use tagScaleMobile
     tagScaleMobile: 0.9,                 // size of the floating name and flag (1 = as in the stylesheet)
     tagScaleDesktop: 1.3,
@@ -186,7 +199,6 @@ window.JGQ_SETTINGS = {
     sound: 'jordglobsquiz.ljud.v1',
     level: 'jordglobsquiz.niva.v1',
     others: 'jordglobsquiz.andrastader.v1',
-    theme: 'jordglobsquiz.tema.v1',
     gameType: 'jordglobsquiz.spellage.v1',
     textureMonth: 'jordglobsquiz.texturmanad.v1',
     continents: 'jordglobsquiz.valdavarldsdelar.v1',
