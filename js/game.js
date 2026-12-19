@@ -735,6 +735,11 @@ function createGlobe(host, onPlace){
   function kick(){ G.keep = 2; if(!G.raf) G.raf = requestAnimationFrame(frame); }
 
   var preview = null, texFull = false, detailNote = null;
+  // The flag game only shows the globe as a soft background behind its board, so it makes do with the small preview: the large
+  // textures (day, night lights) are not fetched until a game that needs them is chosen. G.loadDetail() starts them (once).
+  var detailWanted = !game.board, detailStarted = false, previewSettled = false;
+  function startDetail(){ if(detailStarted) return; detailStarted = true; loadTex(); }
+  G.loadDetail = function(){ detailWanted = true; if(previewSettled) startDetail(); };
   // Full texture arrived (or everything failed): drop the note and remember which month's file is now cached
   function fullTexDone(url){
     texFull = true; hideDetailNote();
@@ -785,10 +790,12 @@ function createGlobe(host, onPlace){
       t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
       preview = t; mat.map = t; mat.needsUpdate = true;
       cv.style.transition = 'opacity .25s'; cv.style.opacity = 1; kick();
-      loadTex();
+      previewSettled = true;
+      if(detailWanted) startDetail(); else warmSounds();   // preview only: the sounds still get fetched (loadTex normally does that)
     }, undefined, function(){
       console.warn('Kunde inte ladda ' + fullUrl(FILES.texturePreview));
-      loadTex();
+      previewSettled = true;
+      startDetail();   // no preview to show: the full texture is the only picture there will be
     });
   }
   function loadTex(i){
@@ -1356,13 +1363,23 @@ function helpHtml(){
     '<h3>Så spelar du</h3>' +
     '<ul>' +
       '<li><b>Länder:</b> jorden snurrar till ett land. Välj rätt namn bland tre alternativ. På dator kan du också trycka 1, 2 eller 3.</li>' +
-      '<li><b>Städer:</b> du får ett stadsnamn. Tryck på jordgloben för att sätta din nål, flytta den om det behövs och tryck på Kontrollera svar (eller Mellanslag eller Enter). Dra för att snurra och nyp eller scrolla för att zooma. På dator kan du också styra med piltangenterna eller WASD.</li>' +
-      '<li><b>Flaggor:</b> Tryck på en flagga och sedan på ett land för att para ihop dem. Rätt blir en grön linje, fel en röd som försvinner igen. Du spelar tills alla är rätt.</li>' +
+      '<li><b>Städer:</b> du får ett stadsnamn. Tryck på jordgloben för att sätta din nål, flytta den om det behövs och tryck på Kontrollera svar (eller Mellanslag eller Enter).</li>' +
+      '<li><b>Flaggor:</b> ' + FLAGS.count + ' flaggor till vänster och lika många länder till höger. Tryck på en flagga och sedan på ett land för att para ihop dem. Rätt blir en grön linje, fel en röd som försvinner igen. Du spelar tills alla är rätt.</li>' +
+      '<li>Dra för att snurra och nyp eller scrolla för att zooma. På dator kan du också styra med piltangenterna eller WASD.</li>' +
+      '<li>En omgång är ' + rounds + ' frågor (i Flaggor: ' + FLAGS.count + ' flaggor som ska paras ihop).</li>' +
     '</ul>' +
-
+    '<h3>Vad räknas som rätt i Städer?</h3>' +
+    '<ul>' +
+      '<li><span class="m-dot m-dot-ok"></span><b>Rätt:</b> din nål är mindre än ' + PLAY.correctKm + ' km från staden.</li>' +
+      '<li><span class="m-dot m-dot-half"></span><b>Nästan rätt:</b> ' + PLAY.correctKm + '–' + PLAY.nearKm + ' km bort. Räknas som ett halvt rätt (gult på resultatsidan) och sänker ditt minne mindre än ett vanligt fel.</li>' +
+      '<li><span class="m-dot m-dot-no"></span><b>Fel:</b> ' + PLAY.nearKm + ' km eller mer.</li>' +
+    '</ul>' +
     '<h3>Framsteg</h3>' +
     '<p>Stapeln visar hur väl du kan alla länder eller städer i det valda spelläget, på lång sikt. Det är ett genomsnitt över allt: sådant du inte har övat på räknas som 0, och det du glömmer tappar värde med tiden. Framstegen sparas i din webbläsare. Siffran &quot;(+3,1 idag)&quot; visar hur långt du har kommit sedan dagen började. 100&nbsp;% betyder att du kan alla.</p>' +
     '<p>Svårare nivåer låses upp av framstegen: ' + unlocks + '. Strecken på stapeln visar var.</p>' +
+    '<p><b>Flaggor:</b> varje flagga du paras ihop rätt gör de övriga lättare, så den ger mindre framsteg än den förra (' +
+      FLAGS.gainSteps.map(function(x){ return Math.round(x*100) + '&nbsp;%'; }).join(', ') + ' av full effekt). '+
+      'Ett felpar räknas som fel högst en gång per flagga och omgång.</p>' +
     '<h3>Minne</h3>' +
     '<p>De tre staplarna vid varje kategori visar hur väl du minns den just nu. Fler gröna staplar betyder bättre minne. Minnet bleknar med tiden, så staplarna kan krympa om du pausar några dagar. Då är det dags att repetera.</p>';
 }
@@ -1814,6 +1831,7 @@ $('typeSeg').addEventListener('click', function(e){
   var b = e.target.closest('button[data-t]'); if(!b) return;
   gameType = UI.gameTypes[+b.getAttribute('data-t')].id;
   game = GAMES[gameType];
+  if(G && !game.board) G.loadDetail();   // start fetching the full globe while the player is still in the menu
   try{ localStorage.setItem(KEYS.gameType, gameType); }catch(err){}
   renderMenu();
 });
@@ -1879,6 +1897,7 @@ function startGame(mode){
   if(!mode.pool.length) return;
   if(game.board && mode.pool.length < 2){ toast('Det behövs minst två flaggor för att spela.'); return; }
   stopFlags();
+  if(!game.board) G.loadDetail();   // normally already done by the game type buttons; this covers a saved game type
   clearTimeout(advanceId);
   currentMode = mode;
   totalBefore = totalMastery(game);
@@ -1969,7 +1988,7 @@ var FLAG_CODES = {
   'Vitryssland':'by', 'Burma':'mm', 'Myanmar':'mm', 'Elfenbenskusten':'ci', 'Republiken Kongo':'cg', 'Demokratiska republiken Kongo':'cd',
   'Kongo-Kinshasa':'cd', 'Kongo-Brazzaville':'cg', 'Förenta staterna':'us', 'Palestina':'ps', 'Vatikanstaten':'va',
   'Östtimor':'tl', 'Swaziland':'sz', 'Eswatini':'sz', 'Kap Verde':'cv', 'Nordmakedonien':'mk', 'Kosovo':'xk',
-  'Tonga':'to', 'Bhutan':'bt', 'Mikronesiska federationen':'fm', 'Bosnien-Hercegovina':'ba'
+  'Tonga':'to', 'Bhutan':'bt', 'Mikronesiska federationen':'fm'
 };
 var flagNames = null;
 function flagKey(name){
