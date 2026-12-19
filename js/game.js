@@ -9,7 +9,7 @@ if(!CFG) throw new Error('settings.js is missing: load it before game.js');
 var VIEW = CFG.view, SUN = CFG.sun, STAR = CFG.stars, ATMO = CFG.atmosphere, TEX = CFG.textures,
   FILES = CFG.files, MARK = CFG.markers, PLAY = CFG.play, UI = CFG.ui, SRS = CFG.spacing,
   DIFF = CFG.difficulty, FIELD = CFG.fields, KEYS = CFG.keys, AUDIO = CFG.audio, FLY = CFG.flight,
-  HILITE = CFG.highlight, GEO = CFG.geo;
+  HILITE = CFG.highlight, GEO = CFG.geo, FLAGS = CFG.flags;
 var R = Math.PI / 180;
 var TANH = Math.tan(VIEW.fov/2 * R);   // tan of half the camera's field of view, used to size things on screen
 
@@ -977,7 +977,9 @@ var gameType = (function(){
      difficultyRaw(c)      the item's difficulty value         startView(mode, c)   camera for the first question
      beforeNext()          camera between questions            present(c)           put question c on the screen
      check()               main button, a guess is waiting     resultCell(r)        cell in the results table
-   A third game = another object with these members, an entry in UI.gameTypes and one in GAMES. */
+   A third game = another object with these members, an entry in UI.gameTypes and one in GAMES.
+   A game that is one board instead of one question at a time (FlagGame) also sets  board: true  (startGame then calls startFlags)
+   and  rounds  (how many items one round draws, instead of PLAY.rounds). */
 var CountryGame = {
   id: 'land', bodyClass: true, smoothReset: false, othersSwitch: false,
   modesTitle: 'Länder', progressLabel: 'Framsteg', masteredText: 'Grattis! Du kan alla länder.', scoreLabel: 'rätt svar', colName: 'Land', colValue: 'Svar',
@@ -1030,7 +1032,7 @@ var CountryGame = {
 
 var PinGame = {
   id: 'stad', bodyClass: false, smoothReset: true, othersSwitch: true,
-  modesTitle: 'Huvudstäder', progressLabel: 'Framsteg', masteredText: 'Grattis! Du kan alla städer.', scoreLabel: 'inom ' + PLAY.correctKm + ' km', colName: 'Plats', colValue: 'Avstånd',
+  modesTitle: 'Huvudstäder', progressLabel: 'Framsteg', masteredText: 'Grattis! Du kan alla städer.', scoreLabel: 'rätt', colName: 'Plats', colValue: 'Avstånd',
   lead: function(){
     return othersActive() ? 'Lär dig var världens städer ligger, tio städer per omgång.'
                           : 'Lär dig var världens huvudstäder och andra platser ligger, tio per omgång.';
@@ -1059,7 +1061,37 @@ var PinGame = {
   resultCell: function(r){ return fmt(r.km) + ' km'; }
 };
 
-var GAMES = { land: CountryGame, stad: PinGame };   // keyed by the ids in UI.gameTypes
+/* Flag game: not a question-by-question game but one board. The five flags of the round are picked exactly like the
+   questions of the other games (pickWeighted over the checked continents and the level), and the player pairs them with
+   five country names until every pair is right. `board: true` makes startGame hand over to startFlags() (see "Flag game: the board").
+   Each flag is its own item (key 'flagga:Sverige'), so flags have their own progress, separate from the country and the capital. */
+var FLAG_LIST = [];   // filled by loadCountries: a copy of every country item that has a flag
+var FlagGame = {
+  id: 'flagga', bodyClass: false, smoothReset: false, othersSwitch: false, board: true, rounds: FLAGS.count,
+  modesTitle: 'Flaggor', progressLabel: 'Framsteg', masteredText: 'Grattis! Du kan alla flaggor.', scoreLabel: '', colName: 'Land', colValue: 'Första försöket',
+  lead: function(){ return 'Para ihop flaggor med länder, ' + FLAGS.count + ' flaggor per omgång.'; },
+  emptyText: function(){
+    return countriesState === 'loading' ? 'Laddar flaggor…'
+         : countriesState === 'error' ? 'Kunde inte ladda ' + FILES.countries
+         : 'Inga flaggor med de här inställningarna';
+  },
+  groupLabel: function(k){ return genitive(k) + ' flaggor'; },
+  unitWord: function(n){ return n === 1 ? 'flagga' : 'flaggor'; },
+  poolUnit: function(){ return 'flaggor'; },
+  items: function(){ return FLAG_LIST; },
+  trackedItems: function(){ return FLAG_LIST; },
+  isLoading: function(){ return countriesState === 'loading'; },
+  categoryOf: function(c){ return c[FIELD.continent]; },
+  inPlay: function(){ return true; },
+  difficultyRaw: function(c){ return c[FIELD.countryDifficulty] != null ? c[FIELD.countryDifficulty] : c[FIELD.difficulty]; },
+  startView: function(mode){ return mode.view; },   // the globe turns to the continent behind the board
+  beforeNext: function(){}, present: function(){}, check: function(){},   // unused: the board handles its own answers
+  resultCell: function(r){
+    return '<span role="img" aria-label="' + (r.ok ? 'Rätt' : 'Fel') + '">' + (r.ok ? '✓' : '✗') + '</span>';
+  }
+};
+
+var GAMES = { land: CountryGame, stad: PinGame, flagga: FlagGame };   // keyed by the ids in UI.gameTypes
 var game = GAMES[gameType];
 
 /* --- Countries from ne_50m_admin_0_countries.json. A country is represented by its capital's entry in platser.js,
@@ -1167,6 +1199,11 @@ function loadCountries(){
       }
     });
     capitals.forEach(function(c){ if(COUNTRY[countryKey(c)]) COUNTRY_LIST.push(makeCountryItem(c)); });
+    COUNTRY_LIST.forEach(function(c){   // one flag item per country that has a flag (own progress key)
+      var code = flagCode(c.land);
+      if(!code) return;
+      var f = Object.assign({}, c); f.key = 'flagga:' + c.land; f.flag = code; FLAG_LIST.push(f);
+    });
     console.info('Länder: ' + COUNTRY_LIST.length + ' av ' + capitals.length + ' huvudstäder fick en landsform.');
     if(byCoord.length) console.info('Matchade via huvudstadens position (kontrollera gärna): ' + byCoord.join(', '));
     if(missing.length) console.info('Ingen landsform i ' + FILES.countries + ', visas som en ring runt huvudstaden: ' + missing.join(', '));
@@ -1308,21 +1345,51 @@ $('muteBtn').addEventListener('click', function(){
   this.blur();
 });
 
-/* --- Start page theme (dark / light), saved in localStorage. Default: UI.defaultTheme. --- */
-var themeStored = (function(){ try{ var v = localStorage.getItem(KEYS.theme); return v === 'light' || v === 'dark' ? v : null; }catch(e){ return null; } })();
-function currentTheme(){ return themeStored || UI.defaultTheme; }
-function renderTheme(){
-  var t = currentTheme(), b = $('themeBtn'), label = t === 'dark' ? 'Byt till ljust läge' : 'Byt till mörkt läge';
-  $('menu').setAttribute('data-theme', t);
-  b.title = label; b.setAttribute('aria-label', label);
+/* --- Help box: how the game works. Opened by the info button on the start page. ---
+   The numbers come from settings.js, so the text cannot drift from the rules. The time estimate comes from a simulation
+   of this file's own memory model: 5 rounds a day, about 200 items, a player who knows most answers. */
+function helpHtml(){
+  var rounds = PLAY.rounds,
+      unlocks = DIFF.levels.filter(function(l){ return l.unlockAt > 0; })
+        .map(function(l){ return '<b>' + esc(l.name) + '</b> vid ' + l.unlockAt + '&nbsp;%'; }).join(' och ');
+  return '' +
+    '<h3>Så spelar du</h3>' +
+    '<ul>' +
+      '<li><b>Länder:</b> jorden snurrar till ett land. Välj rätt namn bland tre alternativ. På dator kan du också trycka 1, 2 eller 3.</li>' +
+      '<li><b>Städer:</b> du får ett stadsnamn. Tryck på jordgloben för att sätta din nål, flytta den om det behövs och tryck på Kontrollera svar (eller Mellanslag eller Enter). Dra för att snurra och nyp eller scrolla för att zooma. På dator kan du också styra med piltangenterna eller WASD.</li>' +
+      '<li><b>Flaggor:</b> Tryck på en flagga och sedan på ett land för att para ihop dem. Rätt blir en grön linje, fel en röd som försvinner igen. Du spelar tills alla är rätt.</li>' +
+    '</ul>' +
+
+    '<h3>Framsteg</h3>' +
+    '<p>Stapeln visar hur väl du kan alla länder eller städer i det valda spelläget, på lång sikt. Det är ett genomsnitt över allt: sådant du inte har övat på räknas som 0, och det du glömmer tappar värde med tiden. Framstegen sparas i din webbläsare. Siffran &quot;(+3,1 idag)&quot; visar hur långt du har kommit sedan dagen började. 100&nbsp;% betyder att du kan alla.</p>' +
+    '<p>Svårare nivåer låses upp av framstegen: ' + unlocks + '. Strecken på stapeln visar var.</p>' +
+    '<h3>Minne</h3>' +
+    '<p>De tre staplarna vid varje kategori visar hur väl du minns den just nu. Fler gröna staplar betyder bättre minne. Minnet bleknar med tiden, så staplarna kan krympa om du pausar några dagar. Då är det dags att repetera.</p>';
 }
-$('themeBtn').addEventListener('click', function(){
-  themeStored = currentTheme() === 'dark' ? 'light' : 'dark';
-  try{ localStorage.setItem(KEYS.theme, themeStored); }catch(e){}
-  renderTheme();
-  this.blur();
+var helpOpener = null;
+function openHelp(){
+  $('helpBody').innerHTML = helpHtml();
+  $('help').hidden = false;
+  helpOpener = document.activeElement;
+  $('helpBody').scrollTop = 0;
+  $('helpClose').focus();
+}
+function closeHelp(){
+  $('help').hidden = true;
+  if(helpOpener && helpOpener.focus) helpOpener.focus();
+}
+$('infoBtn').addEventListener('click', openHelp);
+$('helpClose').addEventListener('click', closeHelp);
+$('help').addEventListener('click', function(e){ if(e.target === this) closeHelp(); });   // a click on the dark backdrop closes it
+document.addEventListener('keydown', function(e){
+  if($('help').hidden) return;
+  if(e.key === 'Escape'){ e.preventDefault(); closeHelp(); }
+  else if(e.key === 'Tab'){   // keep the focus inside the box: close button <-> the scrollable text
+    var els = [$('helpClose'), $('helpBody')], i = els.indexOf(document.activeElement);
+    e.preventDefault();
+    els[(i + (e.shiftKey ? els.length - 1 : 1)) % els.length].focus();
+  }
 });
-renderTheme();
 
 /* --- Difficulty level, saved in localStorage --- */
 var level = (function(){
@@ -1447,10 +1514,12 @@ function judgePin(km){
   return { points: 0, half: km < PLAY.nearKm, lapse: 1 - (1 - SRS.lapseFactor)*t };
 }
 
-// points: 1 = correct, 0 = wrong; lapse: optional stability factor for a wrong answer (default SRS.lapseFactor)
-function updateEntry(e, points, now, lapse){
+// points: 1 = correct, 0 = wrong; lapse: optional stability factor for a wrong answer (default SRS.lapseFactor);
+// scale: optional share (0..1) of the normal gain for a correct answer (default 1; the flag game uses FLAGS.gainSteps)
+function updateEntry(e, points, now, lapse, scale){
+  var sc = scale == null ? 1 : scale;
   if(!e){   // first meeting: fixed starting stability
-    if(points === 1) return { stability: SRS.firstStability, lastSeen: now, reps: 1, lapses: 0 };
+    if(points === 1) return { stability: SRS.minStability + (SRS.firstStability - SRS.minStability)*sc, lastSeen: now, reps: 1, lapses: 0 };
     return { stability: SRS.minStability, lastSeen: now, reps: 0, lapses: 1, failed: true };
   }
   if(points === 0){
@@ -1461,6 +1530,7 @@ function updateEntry(e, points, now, lapse){
     // right after a correct answer gives little (but never less than SRS.minGain).
     var r = recallProbability(e, now),
         factor = Math.max(1 + (SRS.gain - 1)*(1 - r), 1 + SRS.minGain);
+    factor = 1 + (factor - 1)*sc;
     e.stability = Math.min(SRS.maxStability, e.stability * factor);
     e.reps++; delete e.failed;
   }
@@ -1468,19 +1538,19 @@ function updateEntry(e, points, now, lapse){
   return e;
 }
 
-// points: 1 = correct, 0 = wrong (lapse: see updateEntry)
-function learn(c, points, lapse){
+// points: 1 = correct, 0 = wrong (lapse and scale: see updateEntry)
+function learn(c, points, lapse, scale){
   var k = c.key, now = Date.now(), before = progress[k],
       oldStab = before ? before.stability : null,
       r = before ? recallProbability(before, now) : null;   // chance of remembering at the moment of the answer
   roundRecall.push(before ? recallNow(before, now) : null);   // recallNow: a city answered wrongly last time is not "known"
-  progress[k] = updateEntry(before, points, now, lapse);
+  progress[k] = updateEntry(before, points, now, lapse, scale);
   saveProgress();
   if(SRS.log){
     var nf = function(x){ return x.toLocaleString('sv', { maximumFractionDigits:2 }); }, st = progress[k].stability;
     console.log([
       k,
-      points === 1 ? 'Rätt' : lapse != null && lapse > SRS.lapseFactor ? 'Gult' : 'Fel',
+      points === 1 ? (scale != null && scale < 1 ? 'Rätt (' + Math.round(scale*100) + ' % av vinsten)' : 'Rätt') : lapse != null && lapse > SRS.lapseFactor ? 'Gult' : 'Fel',
       'sannolikhet att minnas ' + (r === null ? '– (ny)' : Math.round(r*100) + ' %'),
       'stabilitet ' + (oldStab === null ? '–' : nf(oldStab)) + ' → ' + nf(st) + ' dagar' +
         (oldStab === null ? ' (ny)' : ' (×' + nf(st/oldStab) + ')')
@@ -1591,7 +1661,7 @@ function buildQuiz(){
     label: sel.length === 1 ? sel[0].label
          : conts.length && selC.length === conts.length ? 'Hela världen' + (selO.length ? ' och ' + joinNames(ids(selO)) : '')
          : joinNames(ids(sel)),
-    pool: pool, rounds: Math.min(PLAY.rounds, pool.length),
+    pool: pool, rounds: Math.min(game.rounds || PLAY.rounds, pool.length),
     view: sel.length === 1 ? sel[0].view : viewFor([].concat.apply([], sel.map(function(m){ return m.all; })))
   };
 }
@@ -1601,7 +1671,7 @@ var MODES = [], QUIZ = null;
 function showMenu(){
   clearInterval(timerId); clearTimeout(advanceId);
   $('btn').hidden = false;
-  $('tags').innerHTML = ''; document.body.classList.remove('country');
+  $('tags').innerHTML = ''; document.body.classList.remove('country'); stopFlags();
   arrowView = null; $('arrow').hidden = true;
   clearTimeout(revealId);
   if(G){ G.setLift(0); G.onLand = null; G.releaseKeys(); }
@@ -1807,6 +1877,8 @@ function firstPinView(c){
 
 function startGame(mode){
   if(!mode.pool.length) return;
+  if(game.board && mode.pool.length < 2){ toast('Det behövs minst två flaggor för att spela.'); return; }
+  stopFlags();
   clearTimeout(advanceId);
   currentMode = mode;
   totalBefore = totalMastery(game);
@@ -1826,7 +1898,7 @@ function startGame(mode){
   // One history entry for the whole game (results included), so the browser's back button returns to the menu
   if(!history.state || history.state.jgq !== 'game'){ try{ history.pushState({ jgq:'game' }, ''); }catch(e){} }
   G.next(game.startView(mode, order[0]), game.smoothReset);
-  show(0);
+  if(game.board) startFlags(); else show(0);
 }
 
 function checkPin(){
@@ -1835,7 +1907,7 @@ function checkPin(){
   results.push({ name:c.stad, km:d, ok:ok, half:j.half });
   play(ok ? 'correct' : 'wrong');
   G.reveal(c);
-  $('msg').innerHTML = '<b>' + fmt(d) + ' km ifrån</b><br>' + (ok ? 'Rätt!' : j.half ? 'Ett halvt rätt (inom ' + PLAY.nearKm + ' km)' : 'Inte inom ' + PLAY.correctKm + ' km') +
+  $('msg').innerHTML = '<b>' + fmt(d) + ' km ifrån</b><br>' + (ok ? 'Rätt!' : j.half ? 'Nästan rätt!' : 'Inte inom ' + PLAY.correctKm + ' km') +
     '<br><span class="g">●</span> din gissning &nbsp; <span class="t">●</span> rätt plats';
   $('btn').textContent = idx === order.length-1 ? 'Visa resultat' : 'Nästa plats';
 }
@@ -1897,7 +1969,7 @@ var FLAG_CODES = {
   'Vitryssland':'by', 'Burma':'mm', 'Myanmar':'mm', 'Elfenbenskusten':'ci', 'Republiken Kongo':'cg', 'Demokratiska republiken Kongo':'cd',
   'Kongo-Kinshasa':'cd', 'Kongo-Brazzaville':'cg', 'Förenta staterna':'us', 'Palestina':'ps', 'Vatikanstaten':'va',
   'Östtimor':'tl', 'Swaziland':'sz', 'Eswatini':'sz', 'Kap Verde':'cv', 'Nordmakedonien':'mk', 'Kosovo':'xk',
-  'Tonga':'to', 'Bhutan':'bt', 'Mikronesiska federationen':'fm', 'Bosnien-Hercegovina':'ba'
+  'Tonga':'to', 'Bhutan':'bt', 'Mikronesiska federationen':'fm'
 };
 var flagNames = null;
 function flagKey(name){
@@ -1971,6 +2043,160 @@ $('choices').addEventListener('click', function(e){
   b.blur();   // so Space/Enter means "next"
 });
 
+/* ---------- Flag game: the board ----------
+   FB holds the state of the round on the screen (null when there is none):
+     items   one per flag, in the order of the left column: { c: the item, solved, lapsed }
+     fEl/nEl the flag button and the name button of item i
+     sel     what the player has picked so far: { side: 'f' | 'n', i, el }
+     solved  pairs solved so far;  byPlayer  pairs solved so far, in order (sets the size of the gain)
+   An item's index i is its identity: a flag and a name match when they have the same i. */
+var FB = null;
+var SVGNS = 'http://www.w3.org/2000/svg';
+
+function fbLater(fn, ms){   // a timer that dies with the round (stopFlags clears them all)
+  var round = FB;
+  FB.timers.push(setTimeout(function(){ if(FB === round) fn(); }, ms));
+}
+// A plain random order for the names. A name may well end up in the same row as its flag: that is information the player can use
+function fbShuffled(n){
+  var ids = [];
+  for(var i = 0; i < n; i++) ids.push(i);
+  return shuffle(ids);
+}
+
+function startFlags(){
+  stopFlags();
+  var n = order.length, right = fbShuffled(n);
+  FB = { n: n, items: order.map(function(c){ return { c: c, solved: false, lapsed: false }; }),
+         fEl: [], nEl: [], sel: null, solved: 0, byPlayer: 0, locked: false, lines: [], timers: [], t1: 0 };
+  $('fb').style.setProperty('--n', n);
+  $('fb').className = 'fb enter';
+  $('fbFlags').innerHTML = FB.items.map(function(it, i){
+    return '<button type="button" class="fb-item fb-flag" data-s="f" data-i="' + i + '" style="--i:' + i + '" aria-label="Flagga ' + (i + 1) + '">' +
+           '<img alt="" draggable="false" src="' + FILES.flags + it.c.flag + '.svg"></button>';
+  }).join('');
+  $('fbNames').innerHTML = right.map(function(i, k){
+    return '<button type="button" class="fb-item fb-name" data-s="n" data-i="' + i + '" style="--i:' + k + '">' + esc(FB.items[i].c.land) + '</button>';
+  }).join('');
+  Array.prototype.forEach.call($('fbFlags').children, function(b){ FB.fEl[+b.getAttribute('data-i')] = b; });
+  Array.prototype.forEach.call($('fbNames').children, function(b){ FB.nEl[+b.getAttribute('data-i')] = b; });
+  fbLater(function(){ $('fb').classList.remove('enter'); }, 900 + n*70);
+  document.body.classList.add('flags');
+  $('btn').hidden = true; $('choices').hidden = true; $('arrow').hidden = true; arrowView = null;
+  G.pinOff = true; G.highlight(null); G.setLift(0);
+  $('city').textContent = 'Para ihop flaggorna';
+  $('hint').textContent = 'Tryck på en flagga och sedan på ett land';
+  fbCount();
+}
+
+function stopFlags(){
+  if(FB) FB.timers.forEach(clearTimeout);
+  FB = null;
+  $('fbFlags').innerHTML = ''; $('fbNames').innerHTML = ''; $('fbLines').innerHTML = '';
+  $('fb').className = 'fb';
+  document.body.classList.remove('flags');
+}
+
+function fbCount(){ $('count').textContent = FB.solved + ' / ' + FB.n; }
+
+function fbClearSel(){
+  if(FB.sel) FB.sel.el.classList.remove('sel');
+  FB.sel = null;
+}
+
+// A click on a flag or a name: pick it, or (if the other side was already picked) make the pair
+function fbClick(el){
+  if(!FB || FB.locked || el.disabled) return;
+  var side = el.getAttribute('data-s'), i = +el.getAttribute('data-i'), sel = FB.sel;
+  if(sel && sel.side !== side){
+    fbClearSel();
+    fbPair(side === 'f' ? i : sel.i, side === 'n' ? i : sel.i, sel.side === 'n');   // rev: the country was picked first
+    return;
+  }
+  fbClearSel();
+  if(sel && sel.el === el) return;   // the same one again: picked off
+  FB.sel = { side: side, i: i, el: el };
+  el.classList.add('sel');
+}
+
+function fbPair(f, nm, rev){
+  var it = FB.items[f];
+  if(f === nm){
+    // Right. The gain shrinks for every flag already solved (FLAGS.gainSteps); the last one counts too
+    var steps = FLAGS.gainSteps, w = steps[Math.min(FB.byPlayer, steps.length - 1)];
+    FB.byPlayer++;
+    learn(it.c, 1, null, w);
+    fbSolve(f, rev);
+    play('correct');
+    if(FB.solved === FB.n) fbComplete();
+  } else {
+    // Wrong. A flag gets one lapse per round, however many wrong pairs it takes part in
+    if(!it.lapsed){ it.lapsed = true; learn(it.c, 0); }
+    play('wrong');
+    fbMiss(f, nm, rev);
+  }
+}
+
+function fbSolve(i, rev){
+  var it = FB.items[i];
+  it.solved = true; FB.solved++;
+  [FB.fEl[i], FB.nEl[i]].forEach(function(b){ b.classList.add('solved'); b.disabled = true; });
+  fbLine(i, i, 'ok', rev);
+  fbCount();
+}
+
+function fbMiss(f, nm, rev){
+  var a = FB.fEl[f], b = FB.nEl[nm], L = fbLine(f, nm, 'bad', rev);
+  a.classList.add('miss'); b.classList.add('miss');
+  fbLater(function(){ L.g.classList.add('fade'); }, Math.max(0, FLAGS.missMs - 280));
+  fbLater(function(){
+    a.classList.remove('miss'); b.classList.remove('miss');
+    if(L.g.parentNode) L.g.parentNode.removeChild(L.g);
+    FB.lines.splice(FB.lines.indexOf(L), 1);
+  }, FLAGS.missMs);
+}
+
+function fbComplete(){
+  FB.locked = true; FB.t1 = Date.now();
+  clearInterval(timerId); tick();
+  results = FB.items.map(function(it){ return { name: it.c.land, ok: !it.lapsed, code: it.c.flag }; });
+  $('fb').classList.add('done');   // the results sound plays with the results screen (finish)
+  fbLater(finish, FLAGS.doneMs);
+}
+
+// A line from the right edge of the flag to the left edge of the name. Positions come from layout (offsetLeft and so on),
+// not from getBoundingClientRect, so a card that is mid-animation (scaled or shaking) does not bend the line.
+// rev: the player picked the country first, so the line is drawn from the country to the flag
+function fbLine(f, nm, kind, rev){
+  var g = document.createElementNS(SVGNS, 'g'), p = document.createElementNS(SVGNS, 'path'),
+      a = document.createElementNS(SVGNS, 'circle'), b = document.createElementNS(SVGNS, 'circle');
+  g.setAttribute('class', 'ln ln-' + kind);
+  p.setAttribute('pathLength', '1');   // so the draw-in animation does not depend on the real length
+  a.setAttribute('r', '5'); b.setAttribute('r', '5');
+  g.appendChild(p); g.appendChild(a); g.appendChild(b);
+  $('fbLines').appendChild(g);
+  var L = { g: g, p: p, a: a, b: b, f: f, n: nm, rev: !!rev };
+  fbPlace(L);
+  FB.lines.push(L);
+  return L;
+}
+function fbPlace(L){
+  var fe = FB.fEl[L.f], ne = FB.nEl[L.n],
+      x1 = fe.offsetLeft + fe.offsetWidth, y1 = fe.offsetTop + fe.offsetHeight/2,
+      x2 = ne.offsetLeft, y2 = ne.offsetTop + ne.offsetHeight/2, dx = Math.max(24, (x2 - x1)*0.5);
+  if(L.rev){ var tx = x1, ty = y1; x1 = x2; y1 = y2; x2 = tx; y2 = ty; dx = -dx; }   // start at the name, end at the flag
+  L.p.setAttribute('d', 'M' + x1 + ' ' + y1 + ' C' + (x1 + dx) + ' ' + y1 + ' ' + (x2 - dx) + ' ' + y2 + ' ' + x2 + ' ' + y2);
+  L.a.setAttribute('cx', x1); L.a.setAttribute('cy', y1);   // a: where the line starts (pops at once)
+  L.b.setAttribute('cx', x2); L.b.setAttribute('cy', y2);   // b: where it ends (pops when the line arrives)
+}
+
+$('fb').addEventListener('click', function(e){
+  var b = e.target.closest('.fb-item'); if(!b) return;
+  fbClick(b);
+  if(e.detail > 0) b.blur();   // a mouse or touch click: Space/Enter must not repeat it (a keyboard click, detail 0, keeps its focus)
+});
+window.addEventListener('resize', function(){ if(FB) FB.lines.forEach(fbPlace); });
+
 /* --- Results screen note: shown when the round only had items the player knows well right now --- */
 function setupInfo(show){
   var box = $('rInfoBox');
@@ -1992,7 +2218,8 @@ function finish(){
   $('rTitle').textContent = currentMode.label;
   $('rScore').textContent = score.toLocaleString('sv', { maximumFractionDigits: 1 }) + ' / ' + results.length;
   $('rScoreLabel').textContent = game.scoreLabel;
-  $('rTime').textContent = clock(Date.now() - t0);
+  $('rScore').parentNode.hidden = !!game.board;   // flags: you play until everything is right, so there is no "4 / 5"
+  $('rTime').textContent = clock((game.board && FB ? FB.t1 : Date.now()) - t0);
   // The note: only when every answer was right and every item was already well known when it was answered
   setupInfo(!poolMastered(currentMode.pool) && allRight && roundRecall.length > 0 &&
             roundRecall.every(function(r){ return r !== null && r >= SRS.saturatedRecall; }));
@@ -2000,7 +2227,7 @@ function finish(){
   $('rH2').textContent = game.colValue;
   $('rRows').innerHTML = results.map(function(r){
     var cls = r.ok ? 'ok' : r.half ? 'half' : 'no';
-    return '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n ' + cls + '">' + game.resultCell(r) + '</td></tr>';
+    return '<tr><td class="' + cls + '">' + (r.code ? '<img class="r-flag" alt="" src="' + FILES.flags + r.code + '.svg">' : '') + esc(r.name) + '</td><td class="n ' + cls + '">' + game.resultCell(r) + '</td></tr>';
   }).join('');
   $('end').classList.add('on'); document.body.classList.add('ov');
   G.syncDetailNote();
@@ -2037,7 +2264,7 @@ function keyDir(e){ return KEY_DIRS[e.key.length === 1 ? e.key.toLowerCase() : e
 document.addEventListener('keydown', function(e){
   if($('menu').classList.contains('on') || e.repeat) return;
   var dir = keyDir(e);
-  if(dir && G && !e.ctrlKey && !e.metaKey && !e.altKey && !$('end').classList.contains('on')){
+  if(dir && G && !game.board && !e.ctrlKey && !e.metaKey && !e.altKey && !$('end').classList.contains('on')){
     e.preventDefault(); G.setKey(dir, true); return;
   }
   if(/^[1-9]$/.test(e.key) && !$('choices').hidden && !$('choices').classList.contains('waiting') && !$('end').classList.contains('on')){
