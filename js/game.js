@@ -9,7 +9,7 @@ if(!CFG) throw new Error('settings.js is missing: load it before game.js');
 var VIEW = CFG.view, SUN = CFG.sun, STAR = CFG.stars, ATMO = CFG.atmosphere, TEX = CFG.textures,
   FILES = CFG.files, MARK = CFG.markers, PLAY = CFG.play, UI = CFG.ui, SRS = CFG.spacing,
   DIFF = CFG.difficulty, FIELD = CFG.fields, KEYS = CFG.keys, AUDIO = CFG.audio, FLY = CFG.flight,
-  HILITE = CFG.highlight, GEO = CFG.geo, FLAGS = CFG.flags;
+  HILITE = CFG.highlight, GEO = CFG.geo, FLAGS = CFG.flags, RENAMES = CFG.renames || {};
 var R = Math.PI / 180;
 var TANH = Math.tan(VIEW.fov/2 * R);   // tan of half the camera's field of view, used to size things on screen
 
@@ -1219,7 +1219,7 @@ function loadCountries(){
   }).catch(function(e){
     countriesState = 'error';
     console.warn('Kunde inte ladda ' + fullUrl(FILES.countries) + ': ' + e);
-  }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
+  }).then(function(){ reportOrphans(); if($('menu').classList.contains('on')) renderMenu(); });
 }
 
 // One loader for every region category of the registry: fetch the file, let the category's parse() turn it into
@@ -1259,7 +1259,7 @@ function loadRegionCategory(cat){
   }).catch(function(e){
     cat.state = 'error';
     console.warn('Kunde inte ladda ' + fullUrl(cat.src) + ': ' + e);
-  }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
+  }).then(function(){ reportOrphans(); if($('menu').classList.contains('on')) renderMenu(); });
 }
 
 // ETRS-TM35FIN (EPSG:3067, metres) -> [longitude, latitude] in degrees
@@ -1377,8 +1377,11 @@ function helpHtml(){
     '<h3>Framsteg</h3>' +
     '<p>Stapeln visar hur väl du kan alla länder eller städer i det valda spelläget, på lång sikt. Det är ett genomsnitt över allt: sådant du inte har övat på räknas som 0, och det du glömmer tappar värde med tiden. Framstegen sparas i din webbläsare. Siffran &quot;(+3,1 idag)&quot; visar hur långt du har kommit sedan dagen började. 100&nbsp;% betyder att du kan alla.</p>' +
     '<p>Svårare nivåer låses upp av framstegen: ' + unlocks + '. Strecken på stapeln visar var.</p>' +
-    '<p><b>Flaggor:</b> varje flagga du paras ihop rätt gör de övriga lättare, så den ger mindre framsteg än den förra (' +
-      FLAGS.gainSteps.map(function(x){ return Math.round(x*100) + '&nbsp;%'; }).join(', ') + ' av full effekt). '+
+    '<p><b>Flaggor:</b> ' + (FLAGS.gainSteps.length < FLAGS.count
+      ? 'de första ' + FLAGS.gainSteps.length + ' flaggorna du paras ihop rätt påverkar minnet' + (FLAGS.gainSteps.some(function(x){ return x !== 1; })
+          ? ' (' + FLAGS.gainSteps.map(function(x){ return Math.round(x*100) + '&nbsp;%'; }).join(', ') + ' av full effekt)' : ' fullt ut') +
+        '. ' + (FLAGS.count - FLAGS.gainSteps.length === 1 ? 'Den sista' : 'De sista') + ' hittar du genom uteslutning, så de påverkar inte minnet alls. '
+      : 'varje flagga du paras ihop rätt påverkar minnet. ') +
       'Ett felpar räknas som fel högst en gång per flagga och omgång.</p>' +
     '<h3>Minne</h3>' +
     '<p>De tre staplarna vid varje kategori visar hur väl du minns den just nu. Fler gröna staplar betyder bättre minne. Minnet bleknar med tiden, så staplarna kan krympa om du pausar några dagar. Då är det dags att repetera.</p>';
@@ -1506,6 +1509,42 @@ var progress = (function(){
   }catch(e){ return {}; }
 })();
 function saveProgress(){ try{ localStorage.setItem(KEYS.progress, JSON.stringify(progress)); }catch(e){} }
+
+// Moves saved progress to the new names listed in settings (renames). Pure string work on the keys, so it needs no item lists and can run
+// at once. A country name only counts as a whole name: 'land:X', 'flagga:X' or a capital's key ending in '|X', so renaming
+// 'Guinea' leaves 'Papua Nya Guinea' alone. Returns true if anything moved.
+function migrateProgress(p, renames){
+  var moves = [];   // [from, to]
+  Object.keys(renames.countries || {}).forEach(function(o){
+    var n = renames.countries[o];
+    moves.push(['land:' + o, 'land:' + n], ['flagga:' + o, 'flagga:' + n]);
+    Object.keys(p).forEach(function(k){ if(k.slice(-(o.length + 1)) === '|' + o) moves.push([k, k.slice(0, -o.length) + n]); });
+  });
+  Object.keys(renames.keys || {}).forEach(function(o){ moves.push([o, renames.keys[o]]); });
+  var changed = false;
+  moves.forEach(function(m){
+    var from = m[0], to = m[1];
+    if(from === to || !p[from]) return;
+    if(!p[to] || p[from].lastSeen > p[to].lastSeen) p[to] = p[from];   // both exist: the most recently answered wins
+    delete p[from]; changed = true;
+  });
+  return changed;
+}
+if(migrateProgress(progress, RENAMES)) saveProgress();
+
+// Saved entries that no item matches any more (an item that was renamed or removed). They are NOT deleted: they cost nothing, because every
+// total and every draw goes through the item lists and so never looks at them, while deleting could wipe real progress when a list is
+// missing or broken, or when a category (the seas) is only switched off for now. So this only prints them, and only once every list has
+// loaded properly. Add a rename to settings to rescue one.
+function reportOrphans(){
+  if(!SRS.log || countriesState !== 'ok' || REGION_CATEGORIES.some(function(c){ return c.state !== 'ok'; })) return;
+  var known = {};
+  CITIES.forEach(function(c){ known[c.key] = 1; });
+  COUNTRY_LIST.concat(FLAG_LIST).forEach(function(c){ known[c.key] = 1; });
+  REGION_CATEGORIES.forEach(function(cat){ cat.list.forEach(function(c){ known[c.key] = 1; }); });
+  var orphans = Object.keys(progress).filter(function(k){ return !known[k] && !(!GEO.seas && /^hav:/.test(k)); });
+  if(orphans.length) console.info('[framsteg] ' + orphans.length + ' sparade poster matchar inget objekt (omdöpt eller borttaget?). De ignoreras och raderas inte:', orphans);
+}
 // Progress is stored under item.key (see CITIES above, makeCountryItem and loadRegionCategory).
 function entryOf(c){ return progress[c.key]; }
 
@@ -2141,10 +2180,10 @@ function fbClick(el){
 function fbPair(f, nm, rev){
   var it = FB.items[f];
   if(f === nm){
-    // Right. The gain shrinks for every flag already solved (FLAGS.gainSteps); the last one counts too
-    var steps = FLAGS.gainSteps, w = steps[Math.min(FB.byPlayer, steps.length - 1)];
-    FB.byPlayer++;
-    learn(it.c, 1, null, w);
+    // Right. FLAGS.gainSteps says how much each solved flag teaches the model; past the end of the list (the last flag, found by
+    // elimination) nothing is learned
+    var w = FLAGS.gainSteps[FB.byPlayer++];
+    if(w != null) learn(it.c, 1, null, w);
     fbSolve(f, rev);
     play('correct');
     if(FB.solved === FB.n) fbComplete();
