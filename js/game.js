@@ -1988,7 +1988,7 @@ var FLAG_CODES = {
   'Vitryssland':'by', 'Burma':'mm', 'Myanmar':'mm', 'Elfenbenskusten':'ci', 'Republiken Kongo':'cg', 'Demokratiska republiken Kongo':'cd',
   'Kongo-Kinshasa':'cd', 'Kongo-Brazzaville':'cg', 'Förenta staterna':'us', 'Palestina':'ps', 'Vatikanstaten':'va',
   'Östtimor':'tl', 'Swaziland':'sz', 'Eswatini':'sz', 'Kap Verde':'cv', 'Nordmakedonien':'mk', 'Kosovo':'xk',
-  'Tonga':'to', 'Bhutan':'bt', 'Mikronesiska federationen':'fm'
+  'Tonga':'to', 'Bhutan':'bt', 'Mikronesiska federationen':'fm', 'Bosnien-Hercegovina':'ba'
 };
 var flagNames = null;
 function flagKey(name){
