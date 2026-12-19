@@ -114,11 +114,12 @@ window.JGQ_SETTINGS = {
      continents and difficulty level). A flag gets at most ONE lapse per round, however many wrong pairs it is part of. */
   flags: {
     count: 5,                          // flags per round
-    // Share of the normal gain for the 1st, 2nd, 3rd, 4th and 5th flag matched correctly: each one solved makes the
-    // rest easier, so it is worth less. Even the last one (found by elimination, but still clicked by the player) sticks a little.
-    gainSteps: [1, 0.8, 0.6, 0.4, 0.2],
+    // Share of the normal gain for the 1st, 2nd, 3rd ... flag matched correctly. Flags beyond the end of the list are not learned
+    // at all, neither when matched right nor wrong at that point: with four of five solved, the last pair is found by elimination, so
+    // clicking it says nothing about what the player knows. (A miss made earlier in the round still counts as a lapse.)
+    gainSteps: [1, 1, 1, 1],
     missMs: 800,                       // how long a wrong (red) line stays on the screen
-    doneMs: 1600                       // celebration on the board before the results page
+    doneMs: 2200                       // celebration on the board before the results page
   },
 
   /* ---------- Menu and interface ---------- */
@@ -190,6 +191,18 @@ window.JGQ_SETTINGS = {
     type: 'typ',                       // items without a type count as capitals
     capital: 'huvudstad',
     countryDifficulty: 'landsvårighet' // optional per-country difficulty; otherwise the capital's is used
+  },
+
+  /* ---------- Renamed items ----------
+     Progress is saved under an item's name (land:Sverige, flagga:Sverige, Stockholm|Sverige), so renaming something in platser.js would
+     leave its saved progress behind and the item would start from scratch. List the rename here and the saved progress is moved the next
+     time the game starts. Keep old entries in the list: it costs nothing, and people who come back later are fixed too.
+     If both names already have progress, the one that was answered most recently wins. */
+  renames: {
+    countries: {                       // 'old name': 'new name', as in the "land" field. Covers the country, its flag and its capital
+      'Mikronesiens federerade stater': 'Mikronesiska federationen'
+    },
+    keys: {}                           // any single saved key: 'old key': 'new key' (e.g. a renamed city: 'Palikir|Mikronesiska federationen': 'Kolonia|…')
   },
 
   /* ---------- localStorage keys (changing one resets that stored value) ---------- */
