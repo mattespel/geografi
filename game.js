@@ -2,181 +2,40 @@
 'use strict';
 
 /* ---------- 1. SETTINGS ---------- */
+// Every tunable constant lives in settings.js (window.JGQ_SETTINGS). Each group gets a short alias here,
+// so the code reads e.g. SRS.gain or FLY.msBase.
+var CFG = window.JGQ_SETTINGS;
+if(!CFG) throw new Error('settings.js is missing: load it before game.js');
+var VIEW = CFG.view, SUN = CFG.sun, STAR = CFG.stars, ATMO = CFG.atmosphere, TEX = CFG.textures,
+  FILES = CFG.files, MARK = CFG.markers, PLAY = CFG.play, UI = CFG.ui, SRS = CFG.spacing,
+  DIFF = CFG.difficulty, FIELD = CFG.fields, KEYS = CFG.keys, AUDIO = CFG.audio, FLY = CFG.flight,
+  HILITE = CFG.highlight, GEO = CFG.geo, FLAGS = CFG.flags;
 var R = Math.PI / 180;
-var MINZ = 1.15, MAXZ = 8, DEFZ = 4.3, REVEALZ = 1.4, MAXTILT = 1.55, MAXDPR = 1.5, MARKER = 0.8;
-// Day / night shading and sun glow
-var NIGHT    = 0.25;          // night-side brightness (1 = no shading)
-var SUN_LON  = null;         // null = real UTC time of day; or fixed longitude, e.g. 0
-var SUNDIST  = 500;           // sun distance from globe centre
-var SUNSIZE  = 100.0;          // sun glow apparent size
-var SUNFADE  = 0.0;          // fade zone width at frame edge (0-1; higher = starts fading sooner)
-var SUNVIS   = 0.8;          // fraction of the sprite that is visibly bright (the outer part is nearly transparent)
+var TANH = Math.tan(VIEW.fov/2 * R);   // tan of half the camera's field of view, used to size things on screen
 
-// Stars (stars.js). They sit on the celestial sphere in the globe's own frame, so they turn with the globe
-// and stay in the right place relative to the sun.
-var STAR_RADIUS = 500;       // distance from globe centre. Far away, so zooming barely shifts them. Must be below the camera's far plane (CAM_FAR)
-var STAR_MAGLIM = 6.0;       // show stars at least this bright (stars.js holds everything down to 6.0; a lower number shows fewer stars)
-var STAR_MIN_PX = 3.0;       // size of the faintest stars in CSS pixels (much smaller and they flicker while the globe is dragged)
-var STAR_MAX_PX = 12.0;       // size cap for the brightest stars
-var STAR_GROW   = 0.6;       // extra size per magnitude brighter than 6
-var STAR_FAINT  = 0.40;      // brightness of a magnitude-6 star (0-1)
-var STAR_STEP   = 0.18;      // extra brightness per magnitude brighter (full brightness at about magnitude 2.7)
-var STAR_BRIGHT = 1.0;       // overall brightness multiplier
-var STAR_COLOR  = 0.5;       // 0 = all stars white, 1 = full star colours
-var CAM_FAR     = 1000;      // camera far plane
-
-// City lights on the night side: NASA Black Marble image (same equirectangular projection as the day textures)
-var NIGHT_TEXTURE = 'assets/textures/earth_night_4k.avif';   // if the file is missing there are simply no lights
-var LIGHTS = 1.0;            // brightness of the lights (raise for stronger glow, 0 = none)
-var NIGHT_BLACK = 0.07;      // ignore night-image pixels darker than this (0-1), so a not-quite-black ocean (e.g. #04060f) adds no tint
-
-// Atmosphere glow
-var GLOWR    = 1.3;          // how far the glow can reach (1 = globe surface)
-var LINEW    = 0.012;        // thickness of the thin limb line
-var SKYW     = 0.05;         // softness of the wider halo
-var LINESTR  = 0.9;          // brightness of the limb line
-var SKYSTR   = 0.3;          // brightness of the wide halo
-var SUNSTR   = 2.0;          // extra brightness near the sun
-var SUNREACH = 60;           // how tightly the sun's influence is focused (higher = tighter)
-var COL_LINE = 0x9fd0ff, COL_SKY = 0x4f8fd0, COL_SUN = 0xffa040;
-var NIGHTGLOW = 0.04;        // limb glow brightness on the side facing away from the sun (0 = none, 1 = same as day side)
-var FIT = 0.7, TANH = Math.tan(17.5 * R);
-var TEXTURE_SRC = 'earth.avif', THREE_SRC = 'js/three.min.js'; // Remove earth.avif fallback, not needed anymore
-var TEXTURE_MONTHLY = true;
-var TEXMONTH_KEY = 'jordglobsquiz.texturmanad.v1';   // month of the texture last loaded in full (that file is in the browser cache)
-var DETAIL_NOTE_DELAY = 700;                          // ms before "Laddar mer detalj..." appears (so fast loads never flash it)
-var TEXTURE_DIR = 'assets/textures/';
-var PREVIEW_TEXTURE = TEXTURE_DIR + 'earth_preview.avif';   // small image shown while the full texture loads
-var COL_GUESS = 0xd1432b, COL_TRUTH = 0x1c8a5a, COL_ARC = 0xffd24a;
-
-// Scoring
-var CORRECT_KM = 100;        // within this distance counts as correct
-var ZERO_KM   = 4000;        // distance at which a round's accuracy reaches 0%
-// Per-round accuracy = 100% at 0 km, falling linearly to 0% at ZERO_KM.
-
-// Menu / game length
-var QUICK_ROUNDS = 10;       // questions per round
-
-// Spaced repetition
-// Each city has a "stability": the number of days until the chance of remembering it has dropped to 50 %.
-// The chance right now is  0.5 ^ (days since last seen / stability), computed when needed, never stored.
-var STORE_KEY = 'jordglobsquiz.framsteg.v2';   // new key: the data has a different shape from v1
-var MS_PER_DAY = 86400000;
-var MIN_STABILITY = 1;       // days, floor after a wrong answer
-var MAX_STABILITY = 365;     // days, cap
-var LAPSE_FACTOR = 0.5;      // a wrong answer multiplies stability by this
-var GAIN = 3.0;              // largest stability increase for a correct answer (placing a pin = production)
-var ALMOST_GAIN = 1.2;       // increase for a near miss
-var MIN_GAIN = 0.10;         // a correct answer always raises stability by at least this fraction (10 %), even if the city was
-                             // answered a moment ago (recall 100 %), so that cramming is not completely pointless
-var LOG_SPACING = true;      // print one line per answer in the console showing how the spacing model reacted
-var FIRST_STABILITY = 3;     // first meeting with a city: correct
-var FIRST_ALMOST = 1.2;      // first meeting with a city: near miss
-var ALMOST_KM = 500;         // closer than this (but not within CORRECT_KM) counts as a near miss
-// Selection weights: a weighted draw where cities that are due for repetition weigh by far the most,
-// new cities a little, and cities that are known well very little (especially if already answered today)
-var RECALL_HIGH = 0.85;      // above this chance of remembering, a city counts as "known right now"
-var RECALL_AFTER_LAPSE = 0.5; // a city last answered wrongly is held at or below this until answered correctly again
-var DUE_WEIGHT = 10;         // due for repetition (recall below RECALL_HIGH), times 1-2 depending on how forgotten it is
-var NEW_WEIGHT = 1;          // cities never seen
-var WEIGHT_FLOOR = 0.02;     // cities that are known: floor + (1 - recall)^2
-var SEEN_TODAY_FACTOR = 0.1; // known cities answered today are rarely drawn again
-// Mastery: a city counts as fully mastered at this many days of stability (logarithmic scale)
-var MASTERY_TARGET_DAYS = 30;
-// Displayed mastery of a city = (stability mastery) x min(1, MASTERY_RECALL_BASE + chance of remembering right now).
-// While the chance of remembering is above 1 - MASTERY_RECALL_BASE (50 %) nothing changes; after that, mastery fades
-// with time, down to MASTERY_RECALL_BASE of its stability-based value if the city is never practised again.
-var MASTERY_RECALL_BASE = 0.5;
-// Gold star: a category counts as fully mastered (shown as 100 % with a star) when the average mastery is at least
-// MASTER_AVG and no single city is below MASTER_MIN. Below that, the displayed percentage never goes above 99.
-// (0.60 is a stability of about 8 days)
-var MASTER_AVG = 0.95;
-var MASTER_MIN = 0.60;
-// Results screen info icon: shown only when every city in the pool was saturated when the round started, i.e. the
-// spacing-based gain of a correct answer right now (before the MIN_GAIN floor) is below this fraction (0.10 = 10 %).
-var SATURATED_GAIN = 0.10;
-var SATURATED_RECALL = 0.85; // results tip: shown when every answer in the round had at least this chance of being remembered
-// Sun (day/night shading) toggle, remembered between visits. The sun is ON the first time.
-var SUN_KEY = 'jordglobsquiz.sol.v1';
-// Sounds
-var SOUND_DIR = 'assets/sounds/';
-var SOUND_KEY = 'jordglobsquiz.ljud.v1';
-// After each answer: correct / wrong. Results screen: success if every answer was right, otherwise verycorrect.
-var SOUND_FILES = { correct: 'sci_fi_select.mp3', wrong: 'sci_fi_cancel.mp3',
-                    verycorrect: 'sci_fi_select_big.mp3', success: 'success.mp3' };
-// Difficulty levels. A city is included if its svårighet (0..1 in platser.js) is <= the level's max.
-// Levels are cumulative: "Medel" includes the easy cities too, "Svårt" includes everything.
-var LEVELS = [
-  { name:'Lätt',  max:0.30, desc:'Bara de mest kända städerna',   descLand:'Bara de mest kända länderna' },
-  { name:'Medel', max:0.70, desc:'Kända och medelsvåra städer',   descLand:'Kända och medelsvåra länder' },
-  { name:'Svårt', max:1.00, desc:'Alla städer, även de svåraste', descLand:'Alla länder, även de svåraste' }
-];
-var DEFAULT_LEVEL = 0;       // index in LEVELS used the first time (0 = Lätt, 1 = Medel, 2 = Svårt = all cities)
-var DIFFICULTY_FIELD = 'svårighet';
-var DEFAULT_DIFFICULTY = 1;  // used for cities that have no svårighet value (1 = only shown on "Svårt")
-var LEVEL_KEY = 'jordglobsquiz.niva.v1';
-var CONTINENT_FIELD = 'världsdel';
-var DEFAULT_CONTINENTS = ['Europa'];   // checked the first time; categories are listed alphabetically
-// Bars on a category card: one bar for each limit that the average chance of remembering has reached.
-// Never-seen items count as 0. An item last answered wrongly counts as at most RECALL_AFTER_LAPSE (0.5).
-var RECALL_BARS = [0.45, 0.65, 0.85];
-// Other cities than capitals (for the future). A city in platser.js can have  typ: 'stad'  (or any value other than CAPITAL_VALUE);
-// cities WITHOUT a typ field count as capitals, so the current data needs no changes. They are only played when the
-// "Andra städer" switch on the start page is on.
-var TYPE_FIELD = 'typ';
-var CAPITAL_VALUE = 'huvudstad';
-var OTHERS_KEY = 'jordglobsquiz.andrastader.v1';
-var SHOW_OTHERS_SWITCH = false;   // false = the "Andra städer" switch is hidden and only capitals are played. Set to true when other cities are added.
-var THEME_KEY = 'jordglobsquiz.tema.v1';   // start page theme: 'dark' | 'light' (not set = DEFAULT_THEME)
-var DEFAULT_THEME = 'dark';
-
-// Game type, chosen on the start page like the difficulty. 'stad' = place a pin on the capital,
-// 'land' = the globe highlights a country and the player picks its name among CHOICES alternatives.
-var GAME_TYPES = [
-  { id:'land', name:'Länder',      desc:'Känn igen det markerade landet' },
-  { id:'stad', name:'Städer', desc:'Sätt en nål på platsen' }
-];
-var DEFAULT_TYPE = 'land';   // first visit: the country game
-var GAME_TYPE_KEY = 'jordglobsquiz.spellage.v1';
-// Country shapes: Natural Earth GeoJSON in the same folder. A capital in platser.js is matched to a country by its
-// land field, compared (case-insensitive) with NAME_SV, then NAME, ADMIN and NAME_LONG. Countries that cannot be
-// matched are listed in the console; add them here as  'name in platser.js': 'name in the GeoJSON'.
-var COUNTRIES_SRC = 'js/ne_50m_admin_0_countries.json';
-var COUNTRY_ALIASES = { 'Cypern': 'Cyprus' };
-// Extra categories next to the continents (country game only). Their items come from a GeoJSON file, one feature per item.
-var US_STATES_SRC = 'js/us_states.geojson';   // properties: iso_3166_2, name_sv, name_en (an optional 'svårighet' property overrides the levels below)
-var STATES_CATEGORY = 'USA:s delstater';
-var FI_REGIONS_SRC = 'js/fi_landskap.geojson';
-var FI_CATEGORY = 'Finlands landskap';
-var MARINE_SRC = 'js/oceans-seas.geo.json';
-var SEA_CATEGORY = 'Vattenområden';
-var SEA_HIGHLIGHT_COLOR = '#4db8ff';   // highlight and arrow for seas and oceans
-var TAG_MOBILE_PX = 600, TAG_SCALE_MOBILE = 0.9;   // screens narrower than this use the smaller scale
-var TAG_SCALE_DESKTOP = 1.3;   // size of the floating name and flag (1 = as in the stylesheet)
-var FI_ZOOM = 1.4;   // camera distance for a region (smaller = closer, at least MINZ)
 // ---- Category registry (country game) ----
 // Everything the country game needs to know about a kind of item is described here, once. The loader, the
 // question text, the answer alternatives, the highlight colour, the flag and the unit words all read these objects,
 // so a new category is ONE new entry in REGION_CATEGORIES (plus its GeoJSON file). Fields:
-//   name      menu name; also the value of each item's CONTINENT_FIELD and the key in OTHER_CATEGORIES
+//   name      menu name; also the value of each item's FIELD.continent and the key in OTHER_CATEGORIES
 //   typ       value of item.typ and the first part of the progress key ('stat:US-CA')
 //   label     name in the console loading log
 //   src       GeoJSON file
 //   parse     function(geojson) -> [{ id, name, geom, difficulty, question? }]; id is the second part of the progress key
 //   one, many unit words;  question, hint  texts on the question screen (hint null = show the item's continent)
-//   color     highlight colour (null = HIGHLIGHT_COLOR);  zoom  fixed camera distance (null = fit to the shape)
+//   color     highlight colour (null = HILITE.color);  zoom  fixed camera distance (null = fit to the shape)
 //   flags     show a flag next to the name after answering
 //   list      the loaded items (filled by loadRegionCategory);  state  'loading' | 'ok' | 'error'
-// The countries themselves (grouped by continent, shapes from COUNTRIES_SRC) are the one category without its own file.
+// The countries themselves (grouped by continent, shapes from FILES.countries) are the one category without its own file.
 var COUNTRY_CAT = { typ: 'land', one: 'land', many: 'länder', question: 'Vilket land?', hint: null, color: null, zoom: null, flags: true, list: [] };
 
 // Difficulty from the file's own 'svårighet' property, otherwise 0.2 / 0.5 / 0.9 from two lists of codes
 function tieredDifficulty(p, code, easy, medium){
-  return p[DIFFICULTY_FIELD] != null ? p[DIFFICULTY_FIELD] : easy.indexOf(code) >= 0 ? 0.2 : medium.indexOf(code) >= 0 ? 0.5 : 0.9;
+  return p[FIELD.difficulty] != null ? p[FIELD.difficulty] : easy.indexOf(code) >= 0 ? 0.2 : medium.indexOf(code) >= 0 ? 0.5 : 0.9;
 }
 
 var REGION_CATEGORIES = [
-  { name: STATES_CATEGORY, typ: 'stat', label: 'Delstater', src: US_STATES_SRC,
+  { name: GEO.statesCategory, typ: 'stat', label: 'Delstater', src: FILES.usStates,
     one: 'delstat', many: 'delstater', question: 'Vilken delstat?', hint: 'USA', color: null, zoom: null, parent: ['United States of America', 'USA', 'Förenta staterna'],
     parse: function(gj){
       // US_EASY / US_MEDIUM are lists of state codes defined elsewhere (e.g. platser.js); without them every state is 0.9
@@ -189,8 +48,8 @@ var REGION_CATEGORIES = [
       });
       return out;
     } },
-  { name: FI_CATEGORY, typ: 'landskap', label: 'Landskap', src: FI_REGIONS_SRC,
-    one: 'landskap', many: 'landskap', question: 'Vilket landskap?', hint: 'Finland', color: null, zoom: FI_ZOOM, parent: ['Finland'], parentAlso: ['Åland', 'Aland'],
+  { name: GEO.fiCategory, typ: 'landskap', label: 'Landskap', src: FILES.fiRegions,
+    one: 'landskap', many: 'landskap', question: 'Vilket landskap?', hint: 'Finland', color: null, zoom: GEO.regionZoom, parent: ['Finland'], parentAlso: ['Åland', 'Aland'],
     parse: function(gj){
       var easy = ['01', '02', '06', '19', '21'], medium = ['04', '09', '12', '13', '15', '17', '18'], out = [];
       (gj.features || []).forEach(function(ft){
@@ -204,8 +63,8 @@ var REGION_CATEGORIES = [
       });
       return out;
     } },
-  { name: SEA_CATEGORY, typ: 'hav', label: 'Hav', src: MARINE_SRC,
-    one: 'hav', many: 'hav', question: 'Vilket hav?', hint: '', color: SEA_HIGHLIGHT_COLOR, zoom: null,
+  { name: GEO.seaCategory, typ: 'hav', label: 'Hav', src: FILES.marine,
+    one: 'hav', many: 'hav', question: 'Vilket hav?', hint: '', color: HILITE.seaColor, zoom: null,
     parse: function(gj){
       var byName = {}, out = [];   // features with the same name are merged into one item
       (gj.features || []).forEach(function(ft){
@@ -219,12 +78,14 @@ var REGION_CATEGORIES = [
         var p = byName[name].p, kind = String(p.featurecla).toLowerCase();
         out.push({ id: String(p.name_en || name), name: name,
                    geom: { type: 'MultiPolygon', coordinates: byName[name].polys, noRings: true },
-                   difficulty: p[DIFFICULTY_FIELD],
+                   difficulty: p[FIELD.difficulty],
                    question: kind === 'ocean' || kind === 'sea' ? 'Vilket hav?' : 'Vilket vattenområde?' });
       });
       return out;
     } }
 ];
+// The sea category stays in the registry but is only used when geo.seas is on
+REGION_CATEGORIES = REGION_CATEGORIES.filter(function(c){ return c.typ !== 'hav' || GEO.seas; });
 REGION_CATEGORIES.forEach(function(c){ c.list = []; c.state = 'loading'; c.flags = false; });
 // Every category shown under "Övrig", by menu name (the pin game adds its own just below)
 var OTHER_CATEGORIES = {};
@@ -240,7 +101,7 @@ var PIN_CATEGORIES = [
 ];
 PIN_CATEGORIES.forEach(function(p){ OTHER_CATEGORIES[p.name] = p; });
 function pinCategoryOf(c){
-  var t = c[TYPE_FIELD];
+  var t = c[FIELD.type];
   for(var i = 0; i < PIN_CATEGORIES.length; i++) if(t === PIN_CATEGORIES[i].typ) return PIN_CATEGORIES[i];
   return null;
 }
@@ -252,37 +113,6 @@ function pinUnit(pool){
   var k = Object.keys(cats);
   return k.length === 1 && k[0] !== '-' ? OTHER_CATEGORIES[k[0]].many : 'platser';
 }
-var CHOICES = 3;             // alternatives per question
-var CHOICES_DELAY = 300;     // ms after the camera has landed before the alternatives appear (they are hidden during the flight)
-var DISTRACTOR_POOL = 8;     // the wrong alternatives are drawn from this many nearest countries (nearby = harder)
-// Camera flight to the next country: ease in/out, rising in an arc (zoomed out mid-way) like Google Earth
-var FLY_MS_BASE = 1800;      // duration = base + per-radian x distance, kept between MIN and MAX
-var FLY_MS_PER_RAD = 900;
-var FLY_MS_MIN = 1500, FLY_MS_MAX = 2700;
-var FLY_ACCEL = 0.35;        // share of the flight spent speeding up; the rest is a long, soft braking
-var FLY_SOFT = 4;            // softness of the braking (2 = plain, higher = longer gentle glide at the end)
-var FLY_ARC = 1.4;           // how far the camera rises mid-way per radian of distance (capped near the default zoom)
-var FLY_ARC_FROM = 0.08, FLY_ARC_FULL = 0.45;   // radians (~500 and ~2900 km): no arc below FROM, growing to full at FULL.
-                             // Short hops then only zoom as much as the next country's size needs.
-var COUNTRY_MIN_Z = 2.05;     // closest zoom for a country question (small countries keep their surroundings)
-var COUNTRY_ZOOM_OUT = 1.65;  // how much room around a country (1 = the country fills the view, higher = more surroundings)
-var HIGHLIGHT_RES = 2048;    // width of the highlight texture in pixels (height is half)
-var HIGHLIGHT_COLOR = '#8cff9e';   // light green (also used for the arrow that points back to the country)
-var PARENT_STR = 0.08;       // colour fill over the whole parent country around a subregion (0 = none)
-var PARENT_LIT = 0.5;        // how much of the outside-dimming is lifted over the parent country (0 = none, 1 = all)
-var PARENT_BORDER_OPACITY = 0.3;   // opacity of the parent country's border line
-var HIGHLIGHT_STR = 0.3;     // strength of the colour fill inside the country (0 = border only)
-var DIM_OUTSIDE = 0.9;       // brightness of everything outside the country while it is shown (1 = no dimming)
-
-var BORDER_R = 1.0015;       // border height above the surface (1 = surface)
-var MATCH_KM = 60;           // a capital that lies just outside every country shape (coast, small islands) is matched to the nearest shape within this distance
-var NEXT_DELAY_OK = 2000;    // country game: ms before the next question after a right answer
-var NEXT_DELAY_WRONG = 3000; // ... and after a wrong answer
-var SMALL_COUNTRY_KM2 = 8000;  // countries with less land than this get a ring (one per group of nearby islands)
-var RING_GROUP_DEG = 4;      // islands closer than this (degrees) share one ring
-var RING_MIN_DEG = 0.6, RING_MARGIN_DEG = 0.35;   // smallest ring radius, and the gap between the land and the ring
-var COUNTRY_DIFFICULTY_FIELD = 'landsvårighet';   // optional per-country difficulty in platser.js; without it the capital's svårighet is used
-
 /* ---------- 2. QUESTIONS: edit platser.js, not this file ---------- */
 var CITIES = window.PLATSER || [];
 // Every item carries ONE progress key, set once when the item is created: 'Stockholm|Sverige' for places,
@@ -293,8 +123,8 @@ CITIES.forEach(function(c){ c.key = c.stad + '|' + c.land; });
 /* ---------- 3. HELPERS ---------- */
 function $(id){ return document.getElementById(id); }
 function clamp(x, lo, hi){ return Math.max(lo, Math.min(hi, x)); }
-function clampZ(z){ return clamp(z, MINZ, MAXZ); }
-function clampTilt(x){ return clamp(x, -MAXTILT, MAXTILT); }
+function clampZ(z){ return clamp(z, VIEW.minZ, VIEW.maxZ); }
+function clampTilt(x){ return clamp(x, -VIEW.maxTilt, VIEW.maxTilt); }
 function wrap(x){ while(x > Math.PI) x -= 2*Math.PI; while(x < -Math.PI) x += 2*Math.PI; return x; }
 function vec(lat, lon, r){
   return new THREE.Vector3(Math.cos(lat*R)*Math.cos(lon*R), Math.sin(lat*R), -Math.cos(lat*R)*Math.sin(lon*R)).multiplyScalar(r || 1);
@@ -310,20 +140,20 @@ function slerp(p, q, w, t){
   return p.clone().multiplyScalar(Math.sin((1-t)*w)).add(q.clone().multiplyScalar(Math.sin(t*w))).divideScalar(Math.sin(w));
 }
 function rotationFor(p){ return { y: -Math.PI/2 - p.lon*R, x: clampTilt(p.lat*R) }; }
-// Flight easing: quick quadratic start up to FLY_ACCEL, then a long braking curve of power FLY_SOFT.
+// Flight easing: quick quadratic start up to FLY.accel, then a long braking curve of power FLY.soft.
 // The two parts meet with the same speed, so there is no jolt where they join.
 function smooth01(x){ x = clamp(x, 0, 1); return x*x*(3 - 2*x); }
 function flyEase(t){
-  var a = FLY_ACCEL, k = FLY_SOFT, B = 1/(1 + k*a/(2*(1 - a))), A = 1 - B;
+  var a = FLY.accel, k = FLY.soft, B = 1/(1 + k*a/(2*(1 - a))), A = 1 - B;
   return t < a ? A*(t/a)*(t/a) : 1 - B*Math.pow((1 - t)/(1 - a), k);
 }
-function fitZ(th){ th = Math.max(th, 0.04); return clampZ(Math.cos(th) + Math.sin(th)/(FIT*TANH)); }
+function fitZ(th){ th = Math.max(th, 0.04); return clampZ(Math.cos(th) + Math.sin(th)/(VIEW.fit*TANH)); }
 function subsolar(){
   var now = new Date(), N = (now - Date.UTC(now.getUTCFullYear(),0,1))/864e5 + 1,
       lat = -23.44*Math.cos(2*Math.PI/365*(N+10)), B = 2*Math.PI*(N-81)/364,
       eot = 9.87*Math.sin(2*B) - 7.53*Math.cos(B) - 1.5*Math.sin(B),
       h = now.getUTCHours() + now.getUTCMinutes()/60 + now.getUTCSeconds()/3600,
-      lon = SUN_LON !== null ? SUN_LON : 15*(12 - h - eot/60);
+      lon = SUN.lon !== null ? SUN.lon : 15*(12 - h - eot/60);
   return { lat: lat, lon: ((lon+540)%360)-180 };
 }
 // 1x1 black texture used until (or unless) the night texture has loaded
@@ -402,7 +232,7 @@ function borderGeometry(geom){
           n = Math.max(1, Math.ceil(w/R)), prev = a;
       for(var k = 1; k <= n; k++){
         var q = (n === 1 || w < 1e-9) ? b : slerp(a, b, w, k/n);
-        pos.push(prev.x*BORDER_R, prev.y*BORDER_R, prev.z*BORDER_R, q.x*BORDER_R, q.y*BORDER_R, q.z*BORDER_R);
+        pos.push(prev.x*HILITE.borderR, prev.y*HILITE.borderR, prev.z*HILITE.borderR, q.x*HILITE.borderR, q.y*HILITE.borderR, q.z*HILITE.borderR);
         prev = q;
       }
     }
@@ -414,20 +244,20 @@ function borderGeometry(geom){
 }
 // Small countries: one ring per group of nearby islands, as { ctr (unit vector), rad (radians) }. Empty for larger countries.
 function smallRings(geom){
-  if(geom && geom.type === 'Point') return [{ ctr: vec(geom.coordinates[1], geom.coordinates[0]), rad: 1.5*RING_MIN_DEG*R }];
+  if(geom && geom.type === 'Point') return [{ ctr: vec(geom.coordinates[1], geom.coordinates[0]), rad: 1.5*GEO.ringMinDeg*R }];
   var polys = polygonsOf(geom),
       km2 = polys.reduce(function(sum, p){ return sum + ringArea(p[0]); }, 0)*111.32*111.32;
-  if(!polys.length || geom.noRings || km2 > SMALL_COUNTRY_KM2) return [];
+  if(!polys.length || geom.noRings || km2 > GEO.smallKm2) return [];
   var groups = [];
   polys.forEach(function(p){
     var sum = new THREE.Vector3();
     p[0].forEach(function(q){ sum.add(vec(q[1], q[0])); });
     var c = sum.normalize(), r = p[0].reduce(function(m, q){ return Math.max(m, angleBetween(c, vec(q[1], q[0]))); }, 0),
-        g = groups.filter(function(g){ return angleBetween(g.ctr, c) < RING_GROUP_DEG*R; })[0];
+        g = groups.filter(function(g){ return angleBetween(g.ctr, c) < GEO.ringGroupDeg*R; })[0];
     if(g) g.rad = Math.max(g.rad, angleBetween(g.ctr, c) + r);
     else groups.push({ ctr: c, rad: r });
   });
-  groups.forEach(function(g){ g.rad = Math.max(g.rad + RING_MARGIN_DEG*R, RING_MIN_DEG*R); });
+  groups.forEach(function(g){ g.rad = Math.max(g.rad + GEO.ringMarginDeg*R, GEO.ringMinDeg*R); });
   return groups;
 }
 // Circle on the sphere as line segments, appended to pos
@@ -440,7 +270,7 @@ function ringSegments(g, pos){
     var t = i/64*2*Math.PI,
         q = c.clone().multiplyScalar(Math.cos(g.rad))
              .add(u.clone().multiplyScalar(Math.sin(g.rad)*Math.cos(t)))
-             .add(v.clone().multiplyScalar(Math.sin(g.rad)*Math.sin(t))).multiplyScalar(BORDER_R);
+             .add(v.clone().multiplyScalar(Math.sin(g.rad)*Math.sin(t))).multiplyScalar(HILITE.borderR);
     if(prev) pos.push(prev.x, prev.y, prev.z, q.x, q.y, q.z);
     prev = q;
   }
@@ -479,33 +309,32 @@ function sunRA(){
   return Math.atan2(Math.cos(eps)*Math.sin(lam), Math.cos(lam))/R;
 }
 // A star with right ascension ra is straight overhead at longitude ra + skyTurn(). Tied to subsolar(), so the sun
-// always sits in the right constellation (also when SUN_LON is fixed).
+// always sits in the right constellation (also when SUN.lon is fixed).
 function skyTurn(){ return subsolar().lon - sunRA(); }
 
-// Colour from the B-V index: approximate blackbody temperature -> RGB, then blended toward white by STAR_COLOR
+// Colour from the B-V index: approximate blackbody temperature -> RGB, then blended toward white by STAR.color
 function starColor(bv){
   var T = 4600*(1/(0.92*bv + 1.7) + 1/(0.92*bv + 0.62)),
       t = clamp(T, 1000, 40000)/100,
       r = t <= 66 ? 255 : 329.698727446*Math.pow(t - 60, -0.1332047592),
       g = t <= 66 ? 99.4708025861*Math.log(t) - 161.1195681661 : 288.1221695283*Math.pow(t - 60, -0.0755148492),
       b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231*Math.log(t - 10) - 305.0447927307;
-  return [r, g, b].map(function(x){ return 1 + (clamp(x, 0, 255)/255 - 1)*STAR_COLOR; });
+  return [r, g, b].map(function(x){ return 1 + (clamp(x, 0, 255)/255 - 1)*STAR.color; });
 }
 
-var CONST_OPACITY = 0.18;   // faintness of the lines (0-1)
 
 function buildConstellations(){
   var segs = [], name, i;
   for(name in window.CONSTELLATIONS) for(i = 0; i < window.CONSTELLATIONS[name].length; i++) segs.push(window.CONSTELLATIONS[name][i]);
   var pos = new Float32Array(segs.length*6);
   segs.forEach(function(s, k){
-    var a = vec(s[1], s[0], STAR_RADIUS), b = vec(s[3], s[2], STAR_RADIUS);
+    var a = vec(s[1], s[0], STAR.radius), b = vec(s[3], s[2], STAR.radius);
     pos.set([a.x, a.y, a.z, b.x, b.y, b.z], k*6);
   });
   var geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   var lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
-    color: 0x9bb8d6, transparent: true, opacity: CONST_OPACITY, depthWrite: false
+    color: 0x9bb8d6, transparent: true, opacity: STAR.lineOpacity, depthWrite: false
   }));
   lines.frustumCulled = false;
   return lines;
@@ -515,16 +344,16 @@ function buildConstellations(){
 function buildStars(pxRatio){
   var S = window.STARS, i, k = 0, n = 0;
   if(!S || S.length < 4) return null;
-  for(i = 0; i < S.length; i += 4) if(S[i+2]/10 <= STAR_MAGLIM) n++;
+  for(i = 0; i < S.length; i += 4) if(S[i+2]/10 <= STAR.magLimit) n++;
   if(!n) return null;
   var pos = new Float32Array(n*3), col = new Float32Array(n*3), size = new Float32Array(n), alpha = new Float32Array(n);
   for(i = 0; i < S.length; i += 4){
-    var m = S[i+2]/10; if(m > STAR_MAGLIM) continue;
-    var v = vec(S[i+1]/100, S[i]/100, STAR_RADIUS), c = starColor(S[i+3]/10);
+    var m = S[i+2]/10; if(m > STAR.magLimit) continue;
+    var v = vec(S[i+1]/100, S[i]/100, STAR.radius), c = starColor(S[i+3]/10);
     pos[3*k] = v.x; pos[3*k+1] = v.y; pos[3*k+2] = v.z;
     col[3*k] = c[0]; col[3*k+1] = c[1]; col[3*k+2] = c[2];
-    size[k]  = clamp(STAR_MIN_PX + (6 - m)*STAR_GROW, STAR_MIN_PX, STAR_MAX_PX);
-    alpha[k] = clamp((STAR_FAINT + (6 - m)*STAR_STEP)*STAR_BRIGHT, 0, 1);
+    size[k]  = clamp(STAR.minPx + (6 - m)*STAR.grow, STAR.minPx, STAR.maxPx);
+    alpha[k] = clamp((STAR.faint + (6 - m)*STAR.step)*STAR.bright, 0, 1);
     k++;
   }
   var geo = new THREE.BufferGeometry();
@@ -567,14 +396,14 @@ function buildStars(pxRatio){
 
 // The texture of the month last loaded in full, if that is not the current month (otherwise null)
 function oldMonthTexture(){
-  if(!TEXTURE_MONTHLY) return null;
+  if(!TEX.monthly) return null;
   var cur = ('0' + (new Date().getMonth() + 1)).slice(-2), last = null;
-  try{ last = localStorage.getItem(TEXMONTH_KEY); }catch(e){}
-  return last && /^\d\d$/.test(last) && last !== cur ? TEXTURE_DIR + 'earth_' + last + '.avif' : null;
+  try{ last = localStorage.getItem(KEYS.textureMonth); }catch(e){}
+  return last && /^\d\d$/.test(last) && last !== cur ? FILES.textureDir + 'earth_' + last + '.avif' : null;
 }
 function textureList(){
   var m = ('0' + (new Date().getMonth() + 1)).slice(-2);
-  return TEXTURE_MONTHLY ? [TEXTURE_DIR + 'earth_' + m + '.avif', TEXTURE_SRC] : [TEXTURE_SRC];
+  return TEX.monthly ? [FILES.textureDir + 'earth_' + m + '.avif', FILES.textureFallback] : [FILES.textureFallback];
 }
 function fullUrl(p){ try{ return new URL(p, location.href).href; }catch(e){ return p; } }
 
@@ -618,50 +447,48 @@ window.addEventListener('load', function(){ setTimeout(window.jgqResurser, 0); }
 
 // Start the downloads that the first screen depends on right away, in parallel with Three.js
 var PREFETCH = {};
-PREFETCH.countries = timedJson('Länder', COUNTRIES_SRC, { priority: 'high' });
+PREFETCH.countries = timedJson('Länder', FILES.countries, { priority: 'high' });
 PREFETCH.countries.catch(function(){});   // the error is reported by loadCountries
-try{ var pre = new Image(); pre.crossOrigin = 'anonymous'; pre.src = PREVIEW_TEXTURE; }catch(e){}
+try{ var pre = new Image(); pre.crossOrigin = 'anonymous'; pre.src = FILES.texturePreview; }catch(e){}
 function shuffle(a){
   a = a.slice();
   for(var i=a.length-1; i>0; i--){ var j = Math.floor(Math.random()*(i+1)), t=a[i]; a[i]=a[j]; a[j]=t; }
   return a;
 }
-function accuracy(km){ return clamp(100*(1 - km/ZERO_KM), 0, 100); }
 function fmt(n){ return Math.round(n).toLocaleString('sv'); }
-function r1(n){ return Math.round(n*10)/10; }   // one decimal, as a number
-function fmt1(n){ return n.toLocaleString('sv', { minimumFractionDigits:1, maximumFractionDigits:1 }); }   // 12,3
 function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 
 /* ---------- 4. GLOBE ENGINE ---------- */
 function createGlobe(host, onPlace){
-  var G = { keep:0, raf:0, target:null, camZ:DEFZ, pts:{}, down:null, pinch:null, moved:false,
+  var G = { keep:0, raf:0, target:null, camZ:VIEW.defZ, pts:{}, down:null, pinch:null, moved:false,
             guess:null, ans:null, locked:false, sunOn:true, pinOff:false };
   G.dragRot = null;
+  G.keys = { left:0, right:0, up:0, down:0 }; G.keyT = 0;   // arrow keys / WASD
   var _sunPos = new THREE.Vector3(), _sunView = new THREE.Vector3();
 
   var ren = new THREE.WebGLRenderer({ antialias:true, alpha:true });
-  ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAXDPR));
+  ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, VIEW.maxDpr));
   var cv = ren.domElement; cv.style.opacity = 0; host.appendChild(cv);
 
-  var sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(35, 1, 0.05, CAM_FAR);
-  cam.position.z = DEFZ;
+  var sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(VIEW.fov, 1, 0.05, VIEW.far);
+  cam.position.z = VIEW.defZ;
 
   // Country highlight: a transparent equirectangular canvas, blended over the globe in its shader
-  var hiCv = document.createElement('canvas'), hiW = Math.min(HIGHLIGHT_RES, ren.capabilities.maxTextureSize);
+  var hiCv = document.createElement('canvas'), hiW = Math.min(HILITE.res, ren.capabilities.maxTextureSize);
   hiCv.width = hiW; hiCv.height = hiW/2;
   var hiCtx = hiCv.getContext('2d'), hiTex = new THREE.CanvasTexture(hiCv);
   hiTex.generateMipmaps = false; hiTex.minFilter = THREE.LinearFilter;
-  var hiU = { value: hiTex }, hiOnU = { value: 0 }, hiColU = { value: new THREE.Color(HIGHLIGHT_COLOR) };
+  var hiU = { value: hiTex }, hiOnU = { value: 0 }, hiColU = { value: new THREE.Color(HILITE.color) };
 
   var sunLocal = vec(subsolar().lat, subsolar().lon);
-  var sunU = { value: sunLocal.clone() }, nightU = { value: NIGHT };
-  var lightsU = { value: blackTex() }, lightStrU = { value: LIGHTS };
+  var sunU = { value: sunLocal.clone() }, nightU = { value: SUN.nightBrightness };
+  var lightsU = { value: blackTex() }, lightStrU = { value: TEX.lights };
   var mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   mat.onBeforeCompile = function(sh){
     sh.uniforms.sunDir = sunU; sh.uniforms.night = nightU;
     sh.uniforms.lightsMap = lightsU; sh.uniforms.lightStr = lightStrU;
     sh.uniforms.hiMap = hiU; sh.uniforms.hiOn = hiOnU; sh.uniforms.hiCol = hiColU;
-    sh.uniforms.hiStr = { value: HIGHLIGHT_STR }; sh.uniforms.parStr = { value: PARENT_STR }; sh.uniforms.parLit = { value: PARENT_LIT }; sh.uniforms.dimOut = { value: DIM_OUTSIDE };
+    sh.uniforms.hiStr = { value: HILITE.fill }; sh.uniforms.parStr = { value: HILITE.parentFill }; sh.uniforms.parLit = { value: HILITE.parentLit }; sh.uniforms.dimOut = { value: HILITE.dimOutside };
     sh.vertexShader = sh.vertexShader
       .replace('void main() {', 'varying vec3 vObjN;\nvoid main() {')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjN=normalize(position);');
@@ -679,7 +506,7 @@ function createGlobe(host, onPlace){
         // lat/lon -> equirectangular UV, matching vec()
         'vec2 luv = vec2(atan(-n.z,n.x)/6.2831853+0.5, asin(clamp(n.y,-1.0,1.0))/3.1415927+0.5);\n' +
         'float dark = 1.0 - smoothstep(-0.15,0.05,dot(n,sunDir));\n' +
-        'vec3 lit = max(texture2D(lightsMap,luv).rgb - vec3(' + NIGHT_BLACK.toFixed(4) + '), 0.0) / (1.0 - ' + NIGHT_BLACK.toFixed(4) + ');\n' +
+        'vec3 lit = max(texture2D(lightsMap,luv).rgb - vec3(' + TEX.nightBlack.toFixed(4) + '), 0.0) / (1.0 - ' + TEX.nightBlack.toFixed(4) + ');\n' +
         'gl_FragColor.rgb += lit * dark * lightStr;\n' +
         // country highlight on top, after the night shading, so it is visible on the night side too
         'vec4 hi = texture2D(hiMap,luv);\n' +
@@ -697,20 +524,20 @@ function createGlobe(host, onPlace){
   // Atmosphere: thin bright limb line + soft halo, warm and strong near the sun
   var glowSunDir = { value: new THREE.Vector3() }, glowSunPos = { value: new THREE.Vector3() },   // updated every frame
       glowVis = { value: 1 },                                                                        // fades out when zoomed in close
-      nightGlowU = { value: NIGHTGLOW }, sunAmtU = { value: 1 };                                     // both change with the sun toggle
+      nightGlowU = { value: ATMO.nightGlow }, sunAmtU = { value: 1 };                                     // both change with the sun toggle
   var glow = new THREE.Mesh(
-    new THREE.SphereGeometry(GLOWR, 64, 48),
+    new THREE.SphereGeometry(ATMO.radius, 64, 48),
     new THREE.ShaderMaterial({
       uniforms: {
         sunDir: glowSunDir, sunPos: glowSunPos, vis: glowVis,
-        colLine: { value: new THREE.Color(COL_LINE) },
-        colSky:  { value: new THREE.Color(COL_SKY) },
-        colSun:  { value: new THREE.Color(COL_SUN) },
-        lineW: { value: LINEW },   skyW:  { value: SKYW },
-        lineStr: { value: LINESTR }, skyStr: { value: SKYSTR },
-        sunStr: { value: SUNSTR }, sunReach: { value: SUNREACH },
+        colLine: { value: new THREE.Color(ATMO.colLine) },
+        colSky:  { value: new THREE.Color(ATMO.colSky) },
+        colSun:  { value: new THREE.Color(ATMO.colSun) },
+        lineW: { value: ATMO.lineWidth },   skyW:  { value: ATMO.skyWidth },
+        lineStr: { value: ATMO.lineStrength }, skyStr: { value: ATMO.skyStrength },
+        sunStr: { value: ATMO.sunStrength }, sunReach: { value: ATMO.sunReach },
         nightGlow: nightGlowU, sunAmt: sunAmtU,
-        outer: { value: GLOWR - 1.0 }
+        outer: { value: ATMO.radius - 1.0 }
       },
       vertexShader:
         'varying vec3 vWP;\n' +
@@ -751,7 +578,7 @@ function createGlobe(host, onPlace){
   var sun = new THREE.Sprite(new THREE.SpriteMaterial({
     map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, dithering: true
   }));
-  sun.scale.set(SUNSIZE, SUNSIZE, 1); sc.add(sun);
+  sun.scale.set(SUN.size, SUN.size, 1); sc.add(sun);
 
   var unitSphere = new THREE.SphereGeometry(1,16,12), ray = new THREE.Raycaster();
 
@@ -763,8 +590,8 @@ function createGlobe(host, onPlace){
     globe.rotation.y = -Math.PI/2 - europe.lon * R;
     globe.rotation.z = 0;
 
-    G.camZ = DEFZ;
-    cam.position.z = DEFZ;
+    G.camZ = VIEW.defZ;
+    cam.position.z = VIEW.defZ;
     G.target = null;
   };
   G.home();
@@ -774,7 +601,7 @@ function createGlobe(host, onPlace){
     if(smooth){ G.target = null; if(view) G.flyTo(view); else G.zoomOut(); return; }   // the pin game: a gentle flight
     G.target = null;
     if(view){ G.target = rotationFor(view); G.camZ = view.z; }
-    else G.camZ = DEFZ;
+    else G.camZ = VIEW.defZ;
     kick();
   };
   G.cam = cam;
@@ -788,27 +615,45 @@ function createGlobe(host, onPlace){
         ang = angleBetween(vec(x0/R, (-Math.PI/2 - y0)/R), vec(view.lat, view.lon)),   // from the view centre now
         z0 = cam.position.z, z1 = fitWidth(view, cam.aspect);
     G.flight = {
-      t0: performance.now(), dur: clamp(FLY_MS_BASE + FLY_MS_PER_RAD*ang, FLY_MS_MIN, FLY_MS_MAX),
+      t0: performance.now(), dur: clamp(FLY.msBase + FLY.msPerRad*ang, FLY.msMin, FLY.msMax),
       y0: y0, x0: x0, dy: wrap(to.y - y0), dx: to.x - x0, z0: z0, z1: z1,
-      h: Math.min(ang*FLY_ARC*smooth01((ang - FLY_ARC_FROM)/(FLY_ARC_FULL - FLY_ARC_FROM)), Math.max(0, DEFZ + 0.8 - Math.max(z0, z1)))
+      h: Math.min(ang*FLY.arc*smooth01((ang - FLY.arcFrom)/(FLY.arcFull - FLY.arcFrom)), Math.max(0, VIEW.defZ + 0.8 - Math.max(z0, z1)))
     };
     kick();
   };
-  // Zoom out to the overview level without moving the view; the player steers to the next place.
+  // Zoom out (to VIEW.pinZoom at most) without moving the view; the player steers to the next place.
   // A zoom-only flight does not touch the rotation and does not stop when the player starts dragging.
   G.zoomOut = function(){
-    var z0 = cam.position.z, z1 = Math.max(z0, DEFZ);
+    var z0 = cam.position.z, z1 = Math.max(z0, VIEW.pinZoom);
     G.target = null;
     if(z1 - z0 < .01){ G.flight = null; G.camZ = z0; kick(); return; }
-    G.flight = { t0: performance.now(), dur: FLY_MS_BASE, y0: globe.rotation.y, x0: globe.rotation.x, dy: 0, dx: 0,
+    G.flight = { t0: performance.now(), dur: FLY.msBase, y0: globe.rotation.y, x0: globe.rotation.x, dy: 0, dx: 0,
                  z0: z0, z1: z1, h: 0, zoomOnly: true };
     kick();
   };
   G.worldOf = function(v){ return v.clone().applyQuaternion(globe.quaternion); };   // globe frame -> world
+  G.setKey = function(dir, on){
+    var any = G.keys.left || G.keys.right || G.keys.up || G.keys.down;
+    G.keys[dir] = on ? 1 : 0;
+    if(on && !any) G.keyT = performance.now();
+    if(on) kick();
+  };
+  G.releaseKeys = function(){ G.keys.left = G.keys.right = G.keys.up = G.keys.down = 0; };
 
   function frame(){
     G.raf = 0;
     var busy = G.keep > 0; if(busy) G.keep--;
+    var kx = G.keys.right - G.keys.left, ky = G.keys.up - G.keys.down, nowT = performance.now();
+    if(kx || ky){   // arrow keys / WASD steer the camera around the globe
+      var len = Math.hypot(kx, ky), dt = Math.min(0.05, (nowT - G.keyT)/1000),
+          step = VIEW.keySpeed*clamp((cam.position.z - 1)/3.2, .05, 1.2)*dt;   // slower when zoomed in, like dragging
+      if(G.flight && !G.flight.zoomOnly){ G.flight = null; land(); }
+      G.target = null; G.dragRot = null;
+      globe.rotation.y -= kx/len*step;                                       // east = the globe turns the other way
+      globe.rotation.x = clampTilt(globe.rotation.x + ky/len*step);
+      busy = true;
+    }
+    G.keyT = nowT;
     if(G.flight){
       var f = G.flight, ft = Math.min(1, (performance.now() - f.t0)/f.dur),
           fe = flyEase(ft);
@@ -850,26 +695,26 @@ function createGlobe(host, onPlace){
     var dz = G.camZ - cam.position.z;
     if(Math.abs(dz) > .0005){ cam.position.z += dz*.15; busy = true; }
 
-    var s = clamp((cam.position.z-1)/3.2, .08, 1)*MARKER, c = mk.children;
+    var s = clamp((cam.position.z-1)/3.2, .08, 1)*VIEW.markerScale, c = mk.children;
     for(var n=0; n<c.length; n++) if(c[n].isMesh) c[n].scale.setScalar(c[n].userData.size*s);
 
-    _sunPos.copy(sunLocal).applyQuaternion(globe.quaternion).multiplyScalar(SUNDIST);
+    _sunPos.copy(sunLocal).applyQuaternion(globe.quaternion).multiplyScalar(SUN.dist);
     sun.position.copy(_sunPos);
     glowSunDir.value.copy(sunLocal).applyQuaternion(globe.quaternion);
     glowSunPos.value.copy(sun.position);
-    glowVis.value = clamp((cam.position.z - GLOWR) / 0.5, 0, 1);   // fade out as the camera nears the glow
+    glowVis.value = clamp((cam.position.z - ATMO.radius) / 0.5, 0, 1);   // fade out as the camera nears the glow
     glow.visible = glowVis.value > 0;
     cam.updateMatrixWorld();
     _sunView.copy(_sunPos).applyMatrix4(cam.matrixWorldInverse);
     var fade = 0;
     if(_sunView.z < 0){                          // in front of the camera
       // Half the glow's size in screen units (NDC, where the frame edge is at ±1)
-      var hy = (SUNSIZE * SUNVIS / 2) / (-_sunView.z * TANH),
+      var hy = (SUN.size * SUN.visible / 2) / (-_sunView.z * TANH),
           hx = hy / cam.aspect;
       _sunPos.project(cam);
       // 1 while well inside the frame, 0 once the whole glow has left it
-      var fx = (1 + hx - Math.abs(_sunPos.x)) / (SUNFADE + hx),
-          fy = (1 + hy - Math.abs(_sunPos.y)) / (SUNFADE + hy);
+      var fx = (1 + hx - Math.abs(_sunPos.x)) / (SUN.fade + hx),
+          fy = (1 + hy - Math.abs(_sunPos.y)) / (SUN.fade + hy);
       fade = clamp(Math.min(fx, fy), 0, 1);
       fade = fade * fade * (3 - 2 * fade);       // smoothstep
     }
@@ -893,7 +738,7 @@ function createGlobe(host, onPlace){
   // Full texture arrived (or everything failed): drop the note and remember which month's file is now cached
   function fullTexDone(url){
     texFull = true; hideDetailNote();
-    try{ var m = /earth_(\d\d)\.avif$/.exec(url); if(m) localStorage.setItem(TEXMONTH_KEY, m[1]); }catch(e){}
+    try{ var m = /earth_(\d\d)\.avif$/.exec(url); if(m) localStorage.setItem(KEYS.textureMonth, m[1]); }catch(e){}
   }
   // New month: show last month's (cached) texture while this month's downloads. Held in `preview`, so the
   // normal code disposes it when the real texture is ready.
@@ -909,9 +754,12 @@ function createGlobe(host, onPlace){
       preview = t; mat.map = t; mat.needsUpdate = true; kick();
     });
   }
-  function showDetailNote(){
-    setTimeout(function(){
-      if(texFull || detailNote) return;
+  var detailDue = false;   // the delay has passed and the full texture is still loading
+  // The note belongs to the globe: never behind the start page or the results screen (body.ov), only during a game
+  function syncDetailNote(){
+    if(!detailDue || texFull || document.body.classList.contains('ov')){ hideDetailNote(); return; }
+    if(detailNote) return;
+    {
       detailNote = document.createElement('div');
       detailNote.textContent = 'Laddar mer detalj...';
       detailNote.setAttribute('role', 'status');
@@ -920,8 +768,10 @@ function createGlobe(host, onPlace){
         'font:12px/1.3 system-ui,sans-serif;pointer-events:none;transition:opacity .4s;opacity:0';
       document.body.appendChild(detailNote);
       requestAnimationFrame(function(){ if(detailNote) detailNote.style.opacity = 1; });
-    }, DETAIL_NOTE_DELAY);
+    }
   }
+  function showDetailNote(){ setTimeout(function(){ detailDue = true; syncDetailNote(); }, UI.detailNoteDelay); }
+  G.syncDetailNote = syncDetailNote;
   function hideDetailNote(){
     if(!detailNote) return;
     var n = detailNote; detailNote = null; n.style.opacity = 0;
@@ -929,15 +779,15 @@ function createGlobe(host, onPlace){
   }
   // The preview goes first and alone; the large textures start when it has loaded (or failed)
   function loadPreview(){
-    var done = loadLog('Förhandsbild', PREVIEW_TEXTURE);
-    new THREE.TextureLoader().load(PREVIEW_TEXTURE, function(t){
+    var done = loadLog('Förhandsbild', FILES.texturePreview);
+    new THREE.TextureLoader().load(FILES.texturePreview, function(t){
       done();
       t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
       preview = t; mat.map = t; mat.needsUpdate = true;
       cv.style.transition = 'opacity .25s'; cv.style.opacity = 1; kick();
       loadTex();
     }, undefined, function(){
-      console.warn('Kunde inte ladda ' + fullUrl(PREVIEW_TEXTURE));
+      console.warn('Kunde inte ladda ' + fullUrl(FILES.texturePreview));
       loadTex();
     });
   }
@@ -963,13 +813,13 @@ function createGlobe(host, onPlace){
       if(!preview) mat.color.set(0x9fc3d6);   // with a preview on screen, keep it untinted
       cv.style.opacity = 1; kick();
       loadNight();   // the day texture failed: the lights are still loaded
-      $('msg').textContent = 'Kunde inte ladda ' + fullUrl(TEXTURE_SRC) + ' (filen saknas, har fel namn eller kan inte öppnas av webbläsaren).';
+      $('msg').textContent = 'Kunde inte ladda ' + fullUrl(FILES.textureFallback) + ' (filen saknas, har fel namn eller kan inte öppnas av webbläsaren).';
     });
   }
   // Night-side lights: loaded in the background
   function loadNight(){
-    var done = loadLog('Nattljus', NIGHT_TEXTURE);
-    new THREE.TextureLoader().load(NIGHT_TEXTURE, function(t){
+    var done = loadLog('Nattljus', FILES.textureNight);
+    new THREE.TextureLoader().load(FILES.textureNight, function(t){
       done();
       t.generateMipmaps = true; t.minFilter = THREE.LinearFilter;
       t.anisotropy = ren.capabilities.getMaxAnisotropy();
@@ -987,7 +837,7 @@ function createGlobe(host, onPlace){
     if(w <= 1e-3) return;
     var lift = Math.min(.05, .02*w), pts = [];
     for(var i=0; i<=48; i++){ var t=i/48; pts.push(slerp(p,q,w,t).multiplyScalar(1.003 + lift*Math.sin(Math.PI*t))); }
-    mk.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color:COL_ARC })));
+    mk.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color:MARK.arc })));
   }
   function marks(){
     while(mk.children.length){
@@ -995,11 +845,11 @@ function createGlobe(host, onPlace){
       if(!m.isMesh) m.geometry.dispose(); m.material.dispose();
     }
     if(G.ans){
-      dot(G.ans.lat, G.ans.lon, COL_TRUTH, .045, .35);
-      dot(G.ans.lat, G.ans.lon, COL_TRUTH, .022, 1);
+      dot(G.ans.lat, G.ans.lon, MARK.truth, .045, .35);
+      dot(G.ans.lat, G.ans.lon, MARK.truth, .022, 1);
       if(G.guess) arc(G.guess, G.ans);
     }
-    if(G.guess) dot(G.guess.lat, G.guess.lon, COL_GUESS, .024, 1);
+    if(G.guess) dot(G.guess.lat, G.guess.lon, MARK.guess, .024, 1);
     kick();
   }
 
@@ -1009,26 +859,26 @@ function createGlobe(host, onPlace){
     var guess = G.guess, p = vec(guess.lat,guess.lon), q = vec(ans.lat,ans.lon),
         ang = angleBetween(p,q), z = fitZ(ang/2), centre = p.clone().add(q);
     if(ang/2 > Math.acos(1/z)*.92){
-      z = MAXZ;
+      z = VIEW.maxZ;
       if(ang > 3.1) centre = q.clone();
       else { var s = Math.min(Math.acos(1/z)*.8, ang/2); centre = slerp(p,q,ang,(ang-s)/ang); }
     }
     var mid = centre.length() > .05 ? latlon(centre) : ans;
-    G.flyTo({ lat: mid.lat, lon: mid.lon, z: Math.max(z, REVEALZ) });   // the same gentle flight as in the country game
+    G.flyTo({ lat: mid.lat, lon: mid.lon, z: Math.max(z, VIEW.revealZ) });   // the same gentle flight as in the country game
   };
 
   // Highlight one country (a GeoJSON geometry), or none with null
   var border = null, parentBorder = null;
   G.highlight = function(geom, color, parent){
-    hiColU.value.set(color || HIGHLIGHT_COLOR);
+    hiColU.value.set(color || HILITE.color);
     if(border){ globe.remove(border); border.geometry.dispose(); border.material.dispose(); border = null; }
     if(geom){
-      border = new THREE.LineSegments(borderGeometry(geom), new THREE.LineBasicMaterial({ color: color || HIGHLIGHT_COLOR }));
+      border = new THREE.LineSegments(borderGeometry(geom), new THREE.LineBasicMaterial({ color: color || HILITE.color }));
       globe.add(border);   // child of the globe, so it turns with it; the globe hides the part on the far side
     }
     if(parentBorder){ globe.remove(parentBorder); parentBorder.geometry.dispose(); parentBorder.material.dispose(); parentBorder = null; }
     if(geom && parent){
-      parentBorder = new THREE.LineSegments(borderGeometry(parent), new THREE.LineBasicMaterial({ color: color || HIGHLIGHT_COLOR, transparent: true, opacity: PARENT_BORDER_OPACITY }));
+      parentBorder = new THREE.LineSegments(borderGeometry(parent), new THREE.LineBasicMaterial({ color: color || HILITE.color, transparent: true, opacity: HILITE.parentBorder }));
       globe.add(parentBorder);
     }
     hiOnU.value = geom ? 1 : 0;
@@ -1046,9 +896,9 @@ function createGlobe(host, onPlace){
   // Sun on: night side is darkened and the sun glow is shown. Sun off: the whole globe is evenly lit.
   G.setSun = function(on){
     G.sunOn = on;
-    nightU.value = on ? NIGHT : 1;           // night shading
-    lightStrU.value = on ? LIGHTS : 0;       // city lights
-    nightGlowU.value = on ? NIGHTGLOW : 1;   // atmosphere: even all round when the sun is off
+    nightU.value = on ? SUN.nightBrightness : 1;           // night shading
+    lightStrU.value = on ? TEX.lights : 0;       // city lights
+    nightGlowU.value = on ? ATMO.nightGlow : 1;   // atmosphere: even all round when the sun is off
     sunAmtU.value = on ? 1 : 0;              // atmosphere: no warm patch near the sun
     kick();
   };
@@ -1105,15 +955,15 @@ function createGlobe(host, onPlace){
 }
 
 /* ---------- 5. MENU & GAME ---------- */
-var G, order, idx, results, t0, timerId, currentMode, masteryBefore, advanceId, roundRecall = [];
+var G, order, idx, results, t0, timerId, currentMode, advanceId, roundRecall = [];
 
 function clock(ms){ var s = Math.floor(ms/1000); return Math.floor(s/60) + ':' + ('0' + (s%60)).slice(-2); }
 function tick(){ $('timer').textContent = clock(Date.now() - t0); }
 
 /* --- Game type (Länder / Huvudstäder), saved in localStorage --- */
 var gameType = (function(){
-  try{ var v = localStorage.getItem(GAME_TYPE_KEY); if(GAME_TYPES.some(function(t){ return t.id === v; })) return v; }catch(e){}
-  return DEFAULT_TYPE;
+  try{ var v = localStorage.getItem(KEYS.gameType); if(UI.gameTypes.some(function(t){ return t.id === v; })) return v; }catch(e){}
+  return UI.defaultType;
 })();
 /* --- Game types as strategy objects ---
    The rest of the file asks `game` what to do instead of checking which game is being played.
@@ -1127,14 +977,16 @@ var gameType = (function(){
      difficultyRaw(c)      the item's difficulty value         startView(mode, c)   camera for the first question
      beforeNext()          camera between questions            present(c)           put question c on the screen
      check()               main button, a guess is waiting     resultCell(r)        cell in the results table
-   A third game = another object with these members, an entry in GAME_TYPES and one in GAMES. */
+   A third game = another object with these members, an entry in UI.gameTypes and one in GAMES.
+   A game that is one board instead of one question at a time (FlagGame) also sets  board: true  (startGame then calls startFlags)
+   and  rounds  (how many items one round draws, instead of PLAY.rounds). */
 var CountryGame = {
   id: 'land', bodyClass: true, smoothReset: false, othersSwitch: false,
-  modesTitle: 'Länder', progressLabel: 'Framsteg', scoreLabel: 'rätt svar', colName: 'Land', colValue: 'Svar',
+  modesTitle: 'Länder', progressLabel: 'Framsteg', masteredText: 'Grattis! Du kan alla länder.', scoreLabel: 'rätt svar', colName: 'Land', colValue: 'Svar',
   lead: function(){ return 'Lär dig känna igen världens länder, tio länder per omgång.'; },
   emptyText: function(){
     return countriesState === 'loading' ? 'Laddar länder…'
-         : countriesState === 'error' ? 'Kunde inte ladda ' + COUNTRIES_SRC
+         : countriesState === 'error' ? 'Kunde inte ladda ' + FILES.countries
          : 'Inga länder med de här inställningarna';
   },
   groupLabel: function(k){ return genitive(k) + ' länder'; },
@@ -1146,15 +998,15 @@ var CountryGame = {
   items: function(){ return COUNTRY_LIST.concat(regionItems()); },
   trackedItems: function(){ return this.items(); },
   isLoading: function(){ return countriesState === 'loading' || regionsLoading(); },
-  categoryOf: function(c){ return c[CONTINENT_FIELD]; },
+  categoryOf: function(c){ return c[FIELD.continent]; },
   inPlay: function(){ return true; },
-  difficultyRaw: function(c){ return c[COUNTRY_DIFFICULTY_FIELD] != null ? c[COUNTRY_DIFFICULTY_FIELD] : c[DIFFICULTY_FIELD]; },
+  difficultyRaw: function(c){ return c[FIELD.countryDifficulty] != null ? c[FIELD.countryDifficulty] : c[FIELD.difficulty]; },
   startView: function(mode){ return mode.view; },
   beforeNext: function(){ G.next(currentMode.view); },
   present: function(c){
     var cat = c.cat, info = infoOf(c), hiColor = colorOf(cat);
     $('city').textContent = c.question || cat.question;
-    $('hint').textContent = cat.hint != null ? cat.hint : (c[CONTINENT_FIELD] || '');
+    $('hint').textContent = cat.hint != null ? cat.hint : (c[FIELD.continent] || '');
     $('msg').textContent = '';
     $('btn').hidden = true;   // the country game moves on by itself
     G.pinOff = true;
@@ -1163,7 +1015,7 @@ var CountryGame = {
     G.flyTo(info.view);
     arrowView = info.view;
     var fc = cat.flags ? flagCode(c.land) : null;
-    if(fc) new Image().src = FLAG_DIR + fc + '.svg';
+    if(fc) new Image().src = FILES.flags + fc + '.svg';
     $('choices').classList.add('waiting');   // before the new names go in, so they never flash
     $('choices').innerHTML = choicesFor(c).map(function(n, k){
       return '<button type="button" data-n="' + esc(n) + '"><span class="k">' + (k+1) + '</span>' + esc(n) + '</button>';
@@ -1172,7 +1024,7 @@ var CountryGame = {
     G.setLift(choicesLift());
     // Hidden (but keeping their place) while the camera flies, so the player can try to recognise the country first
     clearTimeout(revealId);
-    G.onLand = function(){ revealId = setTimeout(function(){ $('choices').classList.remove('waiting'); }, CHOICES_DELAY); };
+    G.onLand = function(){ revealId = setTimeout(function(){ $('choices').classList.remove('waiting'); }, PLAY.choicesDelay); };
   },
   check: function(){},   // answers come from the buttons (answerCountry), not from the main button
   resultCell: function(r){ return '<span role="img" aria-label="' + (r.ok ? 'Rätt' : 'Fel') + '">' + (r.ok ? '✓' : '✗') + '</span>'; }
@@ -1180,7 +1032,7 @@ var CountryGame = {
 
 var PinGame = {
   id: 'stad', bodyClass: false, smoothReset: true, othersSwitch: true,
-  modesTitle: 'Huvudstäder', progressLabel: 'Framsteg', scoreLabel: 'inom ' + CORRECT_KM + ' km', colName: 'Plats', colValue: 'Avstånd',
+  modesTitle: 'Huvudstäder', progressLabel: 'Framsteg', masteredText: 'Grattis! Du kan alla städer.', scoreLabel: 'rätt', colName: 'Plats', colValue: 'Avstånd',
   lead: function(){
     return othersActive() ? 'Lär dig var världens städer ligger, tio städer per omgång.'
                           : 'Lär dig var världens huvudstäder och andra platser ligger, tio per omgång.';
@@ -1190,12 +1042,12 @@ var PinGame = {
   unitWord: function(n){ return n === 1 ? 'stad' : 'städer'; },
   poolUnit: pinUnit,
   items: function(){ return CITIES; },
-  trackedItems: function(){ return CITIES.filter(function(c){ return SHOW_OTHERS_SWITCH || isCapital(c) || !!pinCategoryOf(c); }); },
+  trackedItems: function(){ return CITIES.filter(function(c){ return UI.showOthersSwitch || isCapital(c) || !!pinCategoryOf(c); }); },
   isLoading: function(){ return false; },
   // The menu category of a place: its own category (PIN_CATEGORIES), otherwise its continent
-  categoryOf: function(c){ var p = pinCategoryOf(c); return p ? p.name : c[CONTINENT_FIELD]; },
+  categoryOf: function(c){ var p = pinCategoryOf(c); return p ? p.name : c[FIELD.continent]; },
   inPlay: function(c){ return othersOn || isCapital(c) || !!pinCategoryOf(c); },
-  difficultyRaw: function(c){ return c[DIFFICULTY_FIELD]; },
+  difficultyRaw: function(c){ return c[FIELD.difficulty]; },
   startView: function(mode, first){ return firstPinView(first) || mode.view; },
   beforeNext: function(){ G.next(undefined, true); },
   present: function(c){
@@ -1209,7 +1061,37 @@ var PinGame = {
   resultCell: function(r){ return fmt(r.km) + ' km'; }
 };
 
-var GAMES = { land: CountryGame, stad: PinGame };   // keyed by the ids in GAME_TYPES
+/* Flag game: not a question-by-question game but one board. The five flags of the round are picked exactly like the
+   questions of the other games (pickWeighted over the checked continents and the level), and the player pairs them with
+   five country names until every pair is right. `board: true` makes startGame hand over to startFlags() (see "Flag game: the board").
+   Each flag is its own item (key 'flagga:Sverige'), so flags have their own progress, separate from the country and the capital. */
+var FLAG_LIST = [];   // filled by loadCountries: a copy of every country item that has a flag
+var FlagGame = {
+  id: 'flagga', bodyClass: false, smoothReset: false, othersSwitch: false, board: true, rounds: FLAGS.count,
+  modesTitle: 'Flaggor', progressLabel: 'Framsteg', masteredText: 'Grattis! Du kan alla flaggor.', scoreLabel: '', colName: 'Land', colValue: 'Första försöket',
+  lead: function(){ return 'Para ihop flaggor med länder, ' + FLAGS.count + ' flaggor per omgång.'; },
+  emptyText: function(){
+    return countriesState === 'loading' ? 'Laddar flaggor…'
+         : countriesState === 'error' ? 'Kunde inte ladda ' + FILES.countries
+         : 'Inga flaggor med de här inställningarna';
+  },
+  groupLabel: function(k){ return genitive(k) + ' flaggor'; },
+  unitWord: function(n){ return n === 1 ? 'flagga' : 'flaggor'; },
+  poolUnit: function(){ return 'flaggor'; },
+  items: function(){ return FLAG_LIST; },
+  trackedItems: function(){ return FLAG_LIST; },
+  isLoading: function(){ return countriesState === 'loading'; },
+  categoryOf: function(c){ return c[FIELD.continent]; },
+  inPlay: function(){ return true; },
+  difficultyRaw: function(c){ return c[FIELD.countryDifficulty] != null ? c[FIELD.countryDifficulty] : c[FIELD.difficulty]; },
+  startView: function(mode){ return mode.view; },   // the globe turns to the continent behind the board
+  beforeNext: function(){}, present: function(){}, check: function(){},   // unused: the board handles its own answers
+  resultCell: function(r){
+    return '<span role="img" aria-label="' + (r.ok ? 'Rätt' : 'Fel') + '">' + (r.ok ? '✓' : '✗') + '</span>';
+  }
+};
+
+var GAMES = { land: CountryGame, stad: PinGame, flagga: FlagGame };   // keyed by the ids in UI.gameTypes
 var game = GAMES[gameType];
 
 /* --- Countries from ne_50m_admin_0_countries.json. A country is represented by its capital's entry in platser.js,
@@ -1217,7 +1099,7 @@ var game = GAMES[gameType];
 var COUNTRY = {}, COUNTRY_LIST = COUNTRY_CAT.list, countriesState = 'loading';   // COUNTRY[item.key] = { geom, view }
 function regionItems(){ return [].concat.apply([], REGION_CATEGORIES.map(function(c){ return c.list; })); }
 function regionsLoading(){ return REGION_CATEGORIES.some(function(c){ return c.state === 'loading'; }); }
-function colorOf(cat){ return cat.color || HIGHLIGHT_COLOR; }
+function colorOf(cat){ return cat.color || HILITE.color; }
 function items(){ return game.items(); }
 function infoOf(c){ return COUNTRY[c.key]; }   // { geom, view } of a country or a region
 function isOtherCat(id){ return !!OTHER_CATEGORIES[id]; }
@@ -1228,12 +1110,10 @@ function makeCountryItem(c){ var it = Object.assign({}, c); it.key = countryKey(
 // Centre and zoom for a country: framed on its largest land mass (so France is not zoomed out to fit French Guiana)
 // Centre and zoom for a country. Framed on its largest land mass plus other large parts nearby
 // (both halves of Malaysia, the big islands of Indonesia), but not on far-away ones (Alaska, French Guiana).
-var MAIN_PART_SHARE = 0.25, MAIN_PART_DEG = 30;
-var SCATTER_ZOOM_OUT = 1.5;   // room around small countries made of several far-apart island groups (Kiribati, Micronesia)
 function countryView(geom){
   if(geom.type === 'Point'){
     var pc = vec(geom.coordinates[1], geom.coordinates[0]);
-    return { lat: geom.coordinates[1], lon: geom.coordinates[0], z: COUNTRY_MIN_Z, ctr: pc, north: pc, ew: 0 };
+    return { lat: geom.coordinates[1], lon: geom.coordinates[0], z: GEO.minZ, ctr: pc, north: pc, ew: 0 };
   }
   var parts = polygonsOf(geom).map(function(p){
     var sum = new THREE.Vector3();
@@ -1242,7 +1122,7 @@ function countryView(geom){
   }).sort(function(a, b){ return b.area - a.area; });
   var scattered = smallRings(geom).length > 1,   // small country with more than one island group: frame them all
       main = scattered ? parts : parts.filter(function(p){
-        return p.area >= parts[0].area*MAIN_PART_SHARE && angleBetween(p.mid, parts[0].mid) <= MAIN_PART_DEG*R;
+        return p.area >= parts[0].area*GEO.mainPartShare && angleBetween(p.mid, parts[0].mid) <= GEO.mainPartDeg*R;
       }),
       points = [].concat.apply([], main.map(function(p){ return p.ring; })),
       vs = points.map(function(q){ return vec(q[1], q[0]); }), ctr = parts[0].mid;
@@ -1254,14 +1134,14 @@ function countryView(geom){
       th = vs.reduce(function(m, v){ return Math.max(m, angleBetween(ctr, v)); }, 0),
       ew = vs.reduce(function(m, v){ return Math.max(m, Math.asin(Math.min(1, Math.abs(v.dot(east))))); }, 0),
       north = points.reduce(function(m, q){ return q[1] > m[1] ? q : m; });
-  return { lat: ll.lat, lon: ll.lon, z: clamp(fitZ(Math.min(1.4, th*(scattered ? SCATTER_ZOOM_OUT : main.length > 1 ? 1.3 : COUNTRY_ZOOM_OUT))), COUNTRY_MIN_Z, DEFZ),
+  return { lat: ll.lat, lon: ll.lon, z: clamp(fitZ(Math.min(1.4, th*(scattered ? GEO.scatterZoomOut : main.length > 1 ? 1.3 : GEO.zoomOut))), GEO.minZ, VIEW.defZ),
            ctr: ctr, north: vec(north[1], north[0]), ew: ew };
 }
 // Narrow (portrait) screens: zoom out further if the country would not fit sideways
 function fitWidth(view, aspect){
   if(!view.ew || aspect >= 1) return view.z;
   var needed = Math.cos(view.ew) + Math.sin(view.ew)/(0.85*TANH*aspect);
-  return Math.max(view.z, Math.min(needed, DEFZ));
+  return Math.max(view.z, Math.min(needed, VIEW.defZ));
 }
 
 function loadCountries(){
@@ -1285,10 +1165,10 @@ function loadCountries(){
     }
     // 1. By name
     capitals.forEach(function(c){
-      var ft = byName[norm(COUNTRY_ALIASES[c.land] || c.land)];
+      var ft = byName[norm(GEO.aliases[c.land] || c.land)];
       if(ft && used.indexOf(ft) < 0) claim(c, ft);
     });
-    // 2. By the capital's position: the shape that contains it, or else the nearest shape within MATCH_KM
+    // 2. By the capital's position: the shape that contains it, or else the nearest shape within GEO.matchKm
     var bbox = feats.map(function(ft){
       var b = [180, 90, -180, -90];
       polygonsOf(ft.geometry).forEach(function(p){ p[0].forEach(function(q){
@@ -1298,7 +1178,7 @@ function loadCountries(){
     });
     capitals.forEach(function(c){
       if(COUNTRY[countryKey(c)]) return;
-      var best = null, bestKm = MATCH_KM, pad = MATCH_KM/111 + 0.5;
+      var best = null, bestKm = GEO.matchKm, pad = GEO.matchKm/111 + 0.5;
       feats.forEach(function(ft, i){
         var b = bbox[i];
         if(best && bestKm === 0 || used.indexOf(ft) >= 0) return;
@@ -1319,14 +1199,19 @@ function loadCountries(){
       }
     });
     capitals.forEach(function(c){ if(COUNTRY[countryKey(c)]) COUNTRY_LIST.push(makeCountryItem(c)); });
+    COUNTRY_LIST.forEach(function(c){   // one flag item per country that has a flag (own progress key)
+      var code = flagCode(c.land);
+      if(!code) return;
+      var f = Object.assign({}, c); f.key = 'flagga:' + c.land; f.flag = code; FLAG_LIST.push(f);
+    });
     console.info('Länder: ' + COUNTRY_LIST.length + ' av ' + capitals.length + ' huvudstäder fick en landsform.');
     if(byCoord.length) console.info('Matchade via huvudstadens position (kontrollera gärna): ' + byCoord.join(', '));
-    if(missing.length) console.info('Ingen landsform i ' + COUNTRIES_SRC + ', visas som en ring runt huvudstaden: ' + missing.join(', '));
+    if(missing.length) console.info('Ingen landsform i ' + FILES.countries + ', visas som en ring runt huvudstaden: ' + missing.join(', '));
     processed('Länder');
     countriesState = 'ok';
   }).catch(function(e){
     countriesState = 'error';
-    console.warn('Kunde inte ladda ' + fullUrl(COUNTRIES_SRC) + ': ' + e);
+    console.warn('Kunde inte ladda ' + fullUrl(FILES.countries) + ': ' + e);
   }).then(function(){ if($('menu').classList.contains('on')) renderMenu(); });
 }
 
@@ -1358,7 +1243,7 @@ function loadRegionCategory(cat){
       if(cat.zoom) view.z = cat.zoom;
       COUNTRY[key] = { geom: r.geom, view: view, parent: cat.parentGeom || null };
       var it = { land: r.name, stad: '', typ: cat.typ, key: key, cat: cat, lat: view.lat, lon: view.lon };
-      it[CONTINENT_FIELD] = cat.name; it[DIFFICULTY_FIELD] = r.difficulty;
+      it[FIELD.continent] = cat.name; it[FIELD.difficulty] = r.difficulty;
       if(r.question) it.question = r.question;
       cat.list.push(it);
     });
@@ -1396,19 +1281,24 @@ function densify(ring){
   }
   return out;
 }
-// The right answer plus CHOICES-1 neighbours, picked at random among the DISTRACTOR_POOL nearest countries
+// The right answer plus PLAY.choices-1 neighbours, picked at random among the PLAY.distractorPool nearest countries.
+// Neighbours that were the answer to an earlier question in this round are only used when there are not enough others,
+// so the player can never rule an alternative out with "that was the last answer".
 function choicesFor(c){
   var group = c.cat.list,   // alternatives come from the same category: states with states, countries with countries
-      me = infoOf(c).view.ctr,
-      near = group.filter(function(o){ return o.land !== c.land; })
+      me = infoOf(c).view.ctr, used = {}, need = PLAY.choices - 1;
+  order.slice(0, idx).forEach(function(o){ used[o.land] = true; });
+  var near = group.filter(function(o){ return o.land !== c.land; })
         .map(function(o){ return { land: o.land, d: angleBetween(me, infoOf(o).view.ctr) }; })
-        .sort(function(a, b){ return a.d - b.d; })
-        .slice(0, DISTRACTOR_POOL);
-  return shuffle([c.land].concat(shuffle(near).slice(0, CHOICES - 1).map(function(x){ return x.land; })));
+        .sort(function(a, b){ return a.d - b.d; }),
+      fresh = near.filter(function(o){ return !used[o.land]; }),
+      picked = shuffle(fresh.slice(0, PLAY.distractorPool)).slice(0, need);
+  if(picked.length < need) picked = picked.concat(near.filter(function(o){ return used[o.land]; }).slice(0, need - picked.length));
+  return shuffle([c.land].concat(picked.map(function(x){ return x.land; })));
 }
 
 /* --- Sun on/off, saved in localStorage --- */
-var sunOn = (function(){ try{ return localStorage.getItem(SUN_KEY) !== '0'; }catch(e){ return true; } })();
+var sunOn = (function(){ try{ return localStorage.getItem(KEYS.sun) !== '0'; }catch(e){ return true; } })();
 function renderSun(){
   var b = $('sunBtn');
   b.setAttribute('aria-pressed', sunOn);
@@ -1418,13 +1308,13 @@ function renderSun(){
 }
 $('sunBtn').addEventListener('click', function(){
   sunOn = !sunOn;
-  try{ localStorage.setItem(SUN_KEY, sunOn ? '1' : '0'); }catch(e){}
+  try{ localStorage.setItem(KEYS.sun, sunOn ? '1' : '0'); }catch(e){}
   renderSun();
   this.blur();   // so Space/Enter keeps meaning "check answer", not "toggle the sun"
 });
 
 /* --- Sounds --- */
-var soundOn = (function(){ try{ return localStorage.getItem(SOUND_KEY) !== '0'; }catch(e){ return true; } })();
+var soundOn = (function(){ try{ return localStorage.getItem(KEYS.sound) !== '0'; }catch(e){ return true; } })();
 function renderSound(){
   var b = $('muteBtn');
   b.setAttribute('aria-pressed', soundOn);
@@ -1432,8 +1322,8 @@ function renderSound(){
   b.title = t; b.setAttribute('aria-label', t);
 }
 var SOUNDS = {};
-Object.keys(SOUND_FILES).forEach(function(n){
-  var a = new Audio(SOUND_DIR + SOUND_FILES[n]); a.preload = 'none'; SOUNDS[n] = a;
+Object.keys(AUDIO.files).forEach(function(n){
+  var a = new Audio(FILES.sounds + AUDIO.files[n]); a.preload = 'none'; SOUNDS[n] = a;
 });
 var soundsWarm = false;
 // The sounds are fetched after the first textures, so they do not compete with them
@@ -1449,48 +1339,106 @@ function play(n){
 renderSound();
 $('muteBtn').addEventListener('click', function(){
   soundOn = !soundOn;
-  try{ localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0'); }catch(e){}
+  try{ localStorage.setItem(KEYS.sound, soundOn ? '1' : '0'); }catch(e){}
   renderSound();
   if(!soundOn) Object.keys(SOUNDS).forEach(function(n){ SOUNDS[n].pause(); });   // cut off anything still playing
   this.blur();
 });
 
-/* --- Start page theme (dark / light), saved in localStorage. Default: DEFAULT_THEME. --- */
-var themeStored = (function(){ try{ var v = localStorage.getItem(THEME_KEY); return v === 'light' || v === 'dark' ? v : null; }catch(e){ return null; } })();
-function currentTheme(){ return themeStored || DEFAULT_THEME; }
-function renderTheme(){
-  var t = currentTheme(), b = $('themeBtn'), label = t === 'dark' ? 'Byt till ljust läge' : 'Byt till mörkt läge';
-  $('menu').setAttribute('data-theme', t);
-  b.title = label; b.setAttribute('aria-label', label);
+/* --- Help box: how the game works. Opened by the info button on the start page. ---
+   The numbers come from settings.js, so the text cannot drift from the rules. The time estimate comes from a simulation
+   of this file's own memory model: 5 rounds a day, about 200 items, a player who knows most answers. */
+function helpHtml(){
+  var rounds = PLAY.rounds,
+      unlocks = DIFF.levels.filter(function(l){ return l.unlockAt > 0; })
+        .map(function(l){ return '<b>' + esc(l.name) + '</b> vid ' + l.unlockAt + '&nbsp;%'; }).join(' och ');
+  return '' +
+    '<h3>Så spelar du</h3>' +
+    '<ul>' +
+      '<li><b>Länder:</b> jorden snurrar till ett land. Välj rätt namn bland tre alternativ. På dator kan du också trycka 1, 2 eller 3.</li>' +
+      '<li><b>Städer:</b> du får ett stadsnamn. Tryck på jordgloben för att sätta din nål, flytta den om det behövs och tryck på Kontrollera svar (eller Mellanslag eller Enter). Dra för att snurra och nyp eller scrolla för att zooma. På dator kan du också styra med piltangenterna eller WASD.</li>' +
+      '<li><b>Flaggor:</b> Tryck på en flagga och sedan på ett land för att para ihop dem. Rätt blir en grön linje, fel en röd som försvinner igen. Du spelar tills alla är rätt.</li>' +
+    '</ul>' +
+
+    '<h3>Framsteg</h3>' +
+    '<p>Stapeln visar hur väl du kan alla länder eller städer i det valda spelläget, på lång sikt. Det är ett genomsnitt över allt: sådant du inte har övat på räknas som 0, och det du glömmer tappar värde med tiden. Framstegen sparas i din webbläsare. Siffran &quot;(+3,1 idag)&quot; visar hur långt du har kommit sedan dagen började. 100&nbsp;% betyder att du kan alla.</p>' +
+    '<p>Svårare nivåer låses upp av framstegen: ' + unlocks + '. Strecken på stapeln visar var.</p>' +
+    '<h3>Minne</h3>' +
+    '<p>De tre staplarna vid varje kategori visar hur väl du minns den just nu. Fler gröna staplar betyder bättre minne. Minnet bleknar med tiden, så staplarna kan krympa om du pausar några dagar. Då är det dags att repetera.</p>';
 }
-$('themeBtn').addEventListener('click', function(){
-  themeStored = currentTheme() === 'dark' ? 'light' : 'dark';
-  try{ localStorage.setItem(THEME_KEY, themeStored); }catch(e){}
-  renderTheme();
-  this.blur();
+var helpOpener = null;
+function openHelp(){
+  $('helpBody').innerHTML = helpHtml();
+  $('help').hidden = false;
+  helpOpener = document.activeElement;
+  $('helpBody').scrollTop = 0;
+  $('helpClose').focus();
+}
+function closeHelp(){
+  $('help').hidden = true;
+  if(helpOpener && helpOpener.focus) helpOpener.focus();
+}
+$('infoBtn').addEventListener('click', openHelp);
+$('helpClose').addEventListener('click', closeHelp);
+$('help').addEventListener('click', function(e){ if(e.target === this) closeHelp(); });   // a click on the dark backdrop closes it
+document.addEventListener('keydown', function(e){
+  if($('help').hidden) return;
+  if(e.key === 'Escape'){ e.preventDefault(); closeHelp(); }
+  else if(e.key === 'Tab'){   // keep the focus inside the box: close button <-> the scrollable text
+    var els = [$('helpClose'), $('helpBody')], i = els.indexOf(document.activeElement);
+    e.preventDefault();
+    els[(i + (e.shiftKey ? els.length - 1 : 1)) % els.length].focus();
+  }
 });
-renderTheme();
 
 /* --- Difficulty level, saved in localStorage --- */
 var level = (function(){
-  try{ var v = parseInt(localStorage.getItem(LEVEL_KEY), 10); if(v >= 0 && v < LEVELS.length) return v; }catch(e){}
-  return DEFAULT_LEVEL;
+  try{ var v = parseInt(localStorage.getItem(KEYS.level), 10); if(v >= 0 && v < DIFF.levels.length) return v; }catch(e){}
+  return DIFF.defaultLevel;
 })();
 function difficultyOf(c){
   var v = game.difficultyRaw(c),
       d = parseFloat(v);
-  return isNaN(d) ? DEFAULT_DIFFICULTY : d;
+  return isNaN(d) ? DIFF.fallback : d;
 }
-function inLevel(c){ return difficultyOf(c) <= LEVELS[level].max + 1e-9; }
+function inLevel(c){ return difficultyOf(c) <= DIFF.levels[curLevel()].max + 1e-9; }
+
+/* --- Locked levels ---
+   Level i opens when the progress on the start page reaches DIFF.levels[i].unlockAt percent (5 % for Medel, 10 % for Svårt).
+   The highest open level is saved per game type and never goes back down, so adding items later does not lock it again. */
+var unlockedMax = (function(){
+  try{ var v = JSON.parse(localStorage.getItem(KEYS.unlocked)); if(v && typeof v === 'object' && !Array.isArray(v)) return v; }catch(e){}
+  return {};
+})();
+function maxUnlocked(){ return Math.min(DIFF.levels.length - 1, Math.max(0, unlockedMax[gameType] | 0)); }
+function curLevel(){ return Math.min(level, maxUnlocked()); }   // a saved level that is still locked plays as the highest open one
+function unlockStatus(i){   // where the player stands against the progress needed for level i (i >= 1)
+  var pct = totalMastery(game), need = DIFF.levels[i].unlockAt;
+  return { open: pct !== null && pct >= need - 1e-9, need: need, pct: pct };
+}
+function refreshUnlocks(announce){
+  if(game.isLoading()) return;   // the lists are still downloading: keep what was saved
+  var before = maxUnlocked(), now = before;
+  while(now + 1 < DIFF.levels.length && unlockStatus(now + 1).open) now++;
+  if(now === before) return;
+  unlockedMax[gameType] = now;
+  try{ localStorage.setItem(KEYS.unlocked, JSON.stringify(unlockedMax)); }catch(e){}
+  if(announce) toast('Ny nivå upplåst: ' + DIFF.levels[now].name);
+}
+var toastId = 0;
+function toast(text){
+  var t = $('toast'); t.textContent = text; t.classList.add('on');
+  clearTimeout(toastId); toastId = setTimeout(function(){ t.classList.remove('on'); }, 4500);
+}
 
 /* --- Capitals / other cities, saved in localStorage --- */
-function isCapital(c){ var t = c[TYPE_FIELD]; return !t || t === CAPITAL_VALUE; }
-var othersOn = SHOW_OTHERS_SWITCH && (function(){ try{ return localStorage.getItem(OTHERS_KEY) === '1'; }catch(e){ return false; } })();
+function isCapital(c){ var t = c[FIELD.type]; return !t || t === FIELD.capital; }
+var othersOn = UI.showOthersSwitch && (function(){ try{ return localStorage.getItem(KEYS.others) === '1'; }catch(e){ return false; } })();
 function othersActive(){ return othersOn && CITIES.some(function(c){ return !isCapital(c); }); }   // on AND there is something to play
 function inPlay(c){ return inLevel(c) && game.inPlay(c); }
 function renderOthers(){
   var others = CITIES.filter(function(c){ return !isCapital(c); }), atLevel = others.filter(inLevel).length, t = $('othersToggle');
-  $('othersSwitch').hidden = !SHOW_OTHERS_SWITCH || !game.othersSwitch;
+  $('othersSwitch').hidden = !UI.showOthersSwitch || !game.othersSwitch;
   t.disabled = !others.length;
   t.checked = othersActive();
   $('othersSwitch').classList.toggle('off', !others.length);
@@ -1508,16 +1456,29 @@ function renderSeg(seg, list, attr, isOn){
   Array.prototype.forEach.call(seg.children, function(b, i){ b.setAttribute('aria-pressed', String(isOn(i))); });
 }
 function renderLevel(){
-  renderSeg($('levelSeg'), LEVELS, 'data-l', function(i){ return i === level; });
+  var seg = $('levelSeg'), top = maxUnlocked();
+  if(!seg.children.length){   // built once; every button carries a lock icon that CSS shows on .locked
+    seg.innerHTML = DIFF.levels.map(function(l, i){
+      return '<button type="button" data-l="' + i + '">' + esc(l.name) +
+        '<svg class="m-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>';
+    }).join('');
+  }
+  renderSeg(seg, DIFF.levels, 'data-l', function(i){ return i === curLevel(); });
+  Array.prototype.forEach.call(seg.children, function(b, i){
+    var locked = i > top;
+    b.classList.toggle('locked', locked);
+    b.setAttribute('aria-disabled', String(locked));
+    if(locked) b.setAttribute('aria-label', DIFF.levels[i].name + ', låst'); else b.removeAttribute('aria-label');
+  });
 }
 function renderType(){
-  renderSeg($('typeSeg'), GAME_TYPES, 'data-t', function(i){ return GAME_TYPES[i].id === gameType; });
+  renderSeg($('typeSeg'), UI.gameTypes, 'data-t', function(i){ return UI.gameTypes[i].id === gameType; });
 }
 
 /* --- Spaced repetition, saved in localStorage --- */
 var progress = (function(){
   try{
-    var data = JSON.parse(localStorage.getItem(STORE_KEY)), ok = {};
+    var data = JSON.parse(localStorage.getItem(KEYS.progress)), ok = {};
     if(data && typeof data === 'object' && !Array.isArray(data)){
       Object.keys(data).forEach(function(k){
         var e = data[k];
@@ -1527,13 +1488,13 @@ var progress = (function(){
     return ok;
   }catch(e){ return {}; }
 })();
-function saveProgress(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(progress)); }catch(e){} }
+function saveProgress(){ try{ localStorage.setItem(KEYS.progress, JSON.stringify(progress)); }catch(e){} }
 // Progress is stored under item.key (see CITIES above, makeCountryItem and loadRegionCategory).
 function entryOf(c){ return progress[c.key]; }
 
 // Chance of remembering right now. Nothing is stored for forgetting: it is computed when needed.
 function recallProbability(e, now){
-  var days = Math.max(0, (now - e.lastSeen)/MS_PER_DAY);
+  var days = Math.max(0, (now - e.lastSeen)/SRS.msPerDay);
   return Math.pow(0.5, days / e.stability);
 }
 
@@ -1541,66 +1502,74 @@ function recallProbability(e, now){
 // correctly again (time alone would give nearly 100 % straight after the answer).
 function recallNow(e, now){
   var r = recallProbability(e, now);
-  return e.failed ? Math.min(r, RECALL_AFTER_LAPSE) : r;
+  return e.failed ? Math.min(r, SRS.recallAfterLapse) : r;
 }
 
-// 1 = correct, 0.5 = near miss, 0 = wrong
-function pointsFor(km){ return km < CORRECT_KM ? 1 : km < ALMOST_KM ? 0.5 : 0; }
+// Pin game: how a distance is judged. points: 1 = correct, 0 = wrong. A wrong answer carries a stability factor
+// (lapse): from PLAY.correctKm to PLAY.nearKm it eases from 1 (no penalty) down to SRS.lapseFactor, and those
+// answers are "yellow" (half) on the results page.
+function judgePin(km){
+  if(km < PLAY.correctKm) return { points: 1, half: false, lapse: null };
+  var t = clamp((km - PLAY.correctKm)/(PLAY.nearKm - PLAY.correctKm), 0, 1);
+  return { points: 0, half: km < PLAY.nearKm, lapse: 1 - (1 - SRS.lapseFactor)*t };
+}
 
-function updateEntry(e, points, now){
+// points: 1 = correct, 0 = wrong; lapse: optional stability factor for a wrong answer (default SRS.lapseFactor);
+// scale: optional share (0..1) of the normal gain for a correct answer (default 1; the flag game uses FLAGS.gainSteps)
+function updateEntry(e, points, now, lapse, scale){
+  var sc = scale == null ? 1 : scale;
   if(!e){   // first meeting: fixed starting stability
-    if(points === 1)   return { stability: FIRST_STABILITY, lastSeen: now, reps: 1, lapses: 0 };
-    if(points === 0.5) return { stability: FIRST_ALMOST,    lastSeen: now, reps: 1, lapses: 0 };
-    return { stability: MIN_STABILITY, lastSeen: now, reps: 0, lapses: 1, failed: true };
+    if(points === 1) return { stability: SRS.minStability + (SRS.firstStability - SRS.minStability)*sc, lastSeen: now, reps: 1, lapses: 0 };
+    return { stability: SRS.minStability, lastSeen: now, reps: 0, lapses: 1, failed: true };
   }
   if(points === 0){
-    e.stability = Math.max(MIN_STABILITY, e.stability * LAPSE_FACTOR);
+    e.stability = Math.max(SRS.minStability, e.stability * (lapse == null ? SRS.lapseFactor : lapse));
     e.lapses++; e.failed = true;
   } else {
     // The gain scales with how much had actually been forgotten, so repeating a city
-    // right after a correct answer gives little (but never less than MIN_GAIN).
-    var r = recallProbability(e, now), g = points === 1 ? GAIN : ALMOST_GAIN,
-        factor = 1 + (g - 1)*(1 - r);
-    if(points === 1) factor = Math.max(factor, 1 + MIN_GAIN);   // floor: a correct answer is never worth less than MIN_GAIN
-    e.stability = Math.min(MAX_STABILITY, e.stability * factor);
+    // right after a correct answer gives little (but never less than SRS.minGain).
+    var r = recallProbability(e, now),
+        factor = Math.max(1 + (SRS.gain - 1)*(1 - r), 1 + SRS.minGain);
+    factor = 1 + (factor - 1)*sc;
+    e.stability = Math.min(SRS.maxStability, e.stability * factor);
     e.reps++; delete e.failed;
   }
   e.lastSeen = now;
   return e;
 }
 
-// points: 1 = correct, 0.5 = near miss, 0 = wrong
-function learn(c, points){
+// points: 1 = correct, 0 = wrong (lapse and scale: see updateEntry)
+function learn(c, points, lapse, scale){
   var k = c.key, now = Date.now(), before = progress[k],
       oldStab = before ? before.stability : null,
       r = before ? recallProbability(before, now) : null;   // chance of remembering at the moment of the answer
   roundRecall.push(before ? recallNow(before, now) : null);   // recallNow: a city answered wrongly last time is not "known"
-  var m0 = cityMastery(before, now);                         // before the update (it changes the old entry in place)
-  progress[k] = updateEntry(before, points, now);
-  var m1 = cityMastery(progress[k], now);
+  progress[k] = updateEntry(before, points, now, lapse, scale);
   saveProgress();
-  if(LOG_SPACING){
+  if(SRS.log){
     var nf = function(x){ return x.toLocaleString('sv', { maximumFractionDigits:2 }); }, st = progress[k].stability;
     console.log([
       k,
-      points === 1 ? 'Rätt' : points === 0.5 ? 'Nästan rätt' : 'Fel',
+      points === 1 ? (scale != null && scale < 1 ? 'Rätt (' + Math.round(scale*100) + ' % av vinsten)' : 'Rätt') : lapse != null && lapse > SRS.lapseFactor ? 'Gult' : 'Fel',
       'sannolikhet att minnas ' + (r === null ? '– (ny)' : Math.round(r*100) + ' %'),
       'stabilitet ' + (oldStab === null ? '–' : nf(oldStab)) + ' → ' + nf(st) + ' dagar' +
         (oldStab === null ? ' (ny)' : ' (×' + nf(st/oldStab) + ')')
     ].join(' · '));
   }
-  return { before: m0, after: m1 };   // mastery of this item, 0..1, for the results table
 }
 
 function seenToday(e, now){ return new Date(e.lastSeen).toDateString() === new Date(now).toDateString(); }
 
 function weightOf(c, now){
   var e = entryOf(c);
-  if(!e) return NEW_WEIGHT;
+  if(!e) return SRS.newWeight;
   var r = recallNow(e, now);
-  if(r < RECALL_HIGH) return DUE_WEIGHT * (2 - r);   // the worse the memory, the higher the weight
-  var w = WEIGHT_FLOOR + Math.pow(1 - r, 2);
-  return seenToday(e, now) ? w * SEEN_TODAY_FACTOR : w;
+  if(r < SRS.recallHigh) return SRS.dueWeight * (2 - r);   // the worse the memory, the higher the weight
+  // Known right now: a small base weight, plus a bonus for every item that is not fully mastered. The bonus has a flat
+  // part (SRS.unmasteredBase), so an item at 99 % still gets nearly as much as one at 50 %: the last few never get stuck.
+  var m = cityMastery(e, now), w = SRS.weightFloor + Math.pow(1 - r, 2);
+  if(m < SRS.masteredAt) w += SRS.unmasteredWeight*(SRS.unmasteredBase + (1 - SRS.unmasteredBase)*(1 - m));
+  return seenToday(e, now) ? w * SRS.seenTodayFactor : w;
 }
 
 // Draw n cities without replacement, weighted (Efraimidis–Spirakis), then shuffle the order
@@ -1614,37 +1583,21 @@ function pickWeighted(pool, n){
   return shuffle(chosen);
 }
 
-// 0 (never seen, or 1 day of stability) to 1 (stability of MASTERY_TARGET_DAYS or more), multiplied by
-// min(1, MASTERY_RECALL_BASE + chance of remembering right now): fades with time, but only after a while.
+// 0 (never seen, or 1 day of stability) to 1 (stability of SRS.masteryTargetDays or more), multiplied by
+// min(1, SRS.masteryRecallBase + chance of remembering right now): fades with time, but only after a while.
 function cityMastery(e, now){
   if(!e) return 0;
-  var base = clamp(Math.log(e.stability)/Math.log(MASTERY_TARGET_DAYS), 0, 1);
-  return base * Math.min(1, MASTERY_RECALL_BASE + recallNow(e, now || Date.now()));
+  var base = clamp(Math.log(e.stability)/Math.log(SRS.masteryTargetDays), 0, 1);
+  return base * Math.min(1, SRS.masteryRecallBase + recallNow(e, now || Date.now()));
 }
 
-// Could a correct answer on this city raise its stability noticeably right now? This looks at the spacing-based gain only
-// (the MIN_GAIN floor is ignored, otherwise nothing would ever count as saturated).
-// Never-seen cities always can. Recently answered cities (recall still near 100 %) and cities at MAX_STABILITY cannot.
-function canGainNow(c, now){
-  var e = entryOf(c);
-  if(!e) return true;
-  var next = Math.min(MAX_STABILITY, e.stability * (1 + (GAIN - 1)*(1 - recallProbability(e, now))));
-  return next/e.stability - 1 >= SATURATED_GAIN;
-}
-// True when no city in the pool can gain anything worthwhile right now: the only way forward is to wait
-function poolSaturated(pool){
-  var now = Date.now();
-  return pool.length > 0 && !pool.some(function(c){ return canGainNow(c, now); });
-}
 
-// What the menu and results screen show: {pct, gold}. Gold = fully mastered (100 %, star); otherwise at most 99 %
-function masteryInfo(pool){
-  if(!pool.length) return { pct:0, exact:0, gold:false };
+// Fully mastered (gold star): the pool's average mastery is at least SRS.masterAvg and no item is below SRS.masterMin
+function poolMastered(pool){
+  if(!pool.length) return false;
   var now = Date.now(), m = pool.map(function(c){ return cityMastery(entryOf(c), now); }),
-      avg = m.reduce(function(s, x){ return s + x; }, 0) / m.length,
-      gold = avg >= MASTER_AVG && m.every(function(x){ return x >= MASTER_MIN; });
-  // pct: whole percent for the menu. exact: unrounded percent for the results screen (never shows 100,0 without the star)
-  return { pct: gold ? 100 : Math.min(99, Math.round(avg*100)), exact: gold ? 100 : Math.min(99.9, avg*100), gold: gold };
+      avg = m.reduce(function(s, x){ return s + x; }, 0) / m.length;
+  return avg >= SRS.masterAvg && m.every(function(x){ return x >= SRS.masterMin; });
 }
 
 /* --- Menu: the list of game modes is built from the data in platser.js --- */
@@ -1659,7 +1612,7 @@ function viewFor(list){
   var ctr = sum.clone().normalize(),
       ang = list.map(function(c){ return angleBetween(ctr, vec(c.lat, c.lon)); }).sort(function(a, b){ return a - b; }),
       th = ang[Math.floor(.9*(ang.length-1))], ll = latlon(ctr);
-  return { lat: ll.lat, lon: ll.lon, z: Math.min(fitZ(th), DEFZ) };
+  return { lat: ll.lat, lon: ll.lon, z: Math.min(fitZ(th), VIEW.defZ) };
 }
 
 // One mode per continent (the checkboxes). The game itself is played on QUIZ: all checked continents together.
@@ -1684,15 +1637,13 @@ function buildModes(){
 }
 
 /* --- Which continents are checked, saved in localStorage --- */
-var CONTINENTS_KEY = 'jordglobsquiz.valdavarldsdelar.v1';
 var selected = (function(){
-  try{ var v = JSON.parse(localStorage.getItem(CONTINENTS_KEY)); if(Array.isArray(v)) return v; }catch(e){}
-  return DEFAULT_CONTINENTS.slice();
+  try{ var v = JSON.parse(localStorage.getItem(KEYS.continents)); if(Array.isArray(v)) return v; }catch(e){}
+  return UI.defaultContinents.slice();
 })();
 // "Övrig" categories (US states) start unchecked, so their checked ones are stored in their own list
-var EXTRAS_KEY = 'jordglobsquiz.ovrigt.v1';
 var extras = (function(){
-  try{ var v = JSON.parse(localStorage.getItem(EXTRAS_KEY)); if(Array.isArray(v)) return v.map(function(x){ return x === 'USA:s stater' ? 'USA:s delstater' : x; }); }catch(e){}
+  try{ var v = JSON.parse(localStorage.getItem(KEYS.extras)); if(Array.isArray(v)) return v.map(function(x){ return x === 'USA:s stater' ? 'USA:s delstater' : x; }); }catch(e){}
   return [];
 })();
 function isChecked(id){ return isOtherCat(id) ? extras.indexOf(id) >= 0 : selected.indexOf(id) >= 0; }
@@ -1706,11 +1657,11 @@ function buildQuiz(){
       ids = function(a){ return a.map(function(m){ return m.id; }); },
       pool = [].concat.apply([], sel.map(function(m){ return m.pool; }));
   return {
-    id: 'quiz', quiz: true, cats: ids(sel), key: ids(sel).join('|'),
+    cats: ids(sel),
     label: sel.length === 1 ? sel[0].label
          : conts.length && selC.length === conts.length ? 'Hela världen' + (selO.length ? ' och ' + joinNames(ids(selO)) : '')
          : joinNames(ids(sel)),
-    pool: pool, rounds: Math.min(QUICK_ROUNDS, pool.length),
+    pool: pool, rounds: Math.min(game.rounds || PLAY.rounds, pool.length),
     view: sel.length === 1 ? sel[0].view : viewFor([].concat.apply([], sel.map(function(m){ return m.all; })))
   };
 }
@@ -1720,17 +1671,19 @@ var MODES = [], QUIZ = null;
 function showMenu(){
   clearInterval(timerId); clearTimeout(advanceId);
   $('btn').hidden = false;
-  $('tags').innerHTML = ''; document.body.classList.remove('country');
+  $('tags').innerHTML = ''; document.body.classList.remove('country'); stopFlags();
   arrowView = null; $('arrow').hidden = true;
   clearTimeout(revealId);
-  if(G){ G.setLift(0); G.onLand = null; }
+  if(G){ G.setLift(0); G.onLand = null; G.releaseKeys(); }
   $('end').classList.remove('on');
   $('city').textContent = 'Jordglobsquiz'; $('hint').textContent = '';
   $('count').textContent = ''; $('timer').textContent = '';
   $('choices').hidden = true;
   if(G){ G.highlight(null); G.pinOff = false; }
+  flashPending = true;
   renderMenu();   // refresh mastery after every game
   $('menu').classList.add('on'); document.body.classList.add('ov');
+  if(G) G.syncDetailNote();
   var start = $('startQuiz'); if(start && !start.disabled) start.focus();
 }
 
@@ -1747,10 +1700,10 @@ function averageRecall(pool){
 }
 function barsHtml(pool){
   var avg = averageRecall(pool),
-      n = RECALL_BARS.filter(function(limit){ return avg >= limit; }).length,
-      label = 'Minns just nu: ' + n + ' av ' + RECALL_BARS.length + ' staplar';
+      n = UI.recallBars.filter(function(limit){ return avg >= limit; }).length,
+      label = 'Minns just nu: ' + n + ' av ' + UI.recallBars.length + ' staplar';
   return '<span class="m-bars" role="img" aria-label="' + label + '" title="' + label + '">' +
-    RECALL_BARS.map(function(limit, i){ return '<i' + (i < n ? ' class="on"' : '') + '></i>'; }).join('') + '</span>';
+    UI.recallBars.map(function(limit, i){ return '<i' + (i < n ? ' class="on"' : '') + '></i>'; }).join('') + '</span>';
 }
 
 // A category (continent or "Övrig"): a compact checkbox card
@@ -1788,12 +1741,50 @@ function totalMastery(g){
   return list.reduce(function(total, c){ return total + cityMastery(progress[c.key], now); }, 0)/list.length*100;
 }
 function oneDecimal(x){ return x.toLocaleString('sv', { minimumFractionDigits:1, maximumFractionDigits:1 }); }
+/* --- "Idag": progress gained since the first reading today, per game type, saved in localStorage --- */
+var todayBase = (function(){
+  try{ var v = JSON.parse(localStorage.getItem(KEYS.today)); if(v && typeof v === 'object' && !Array.isArray(v)) return v; }catch(e){}
+  return {};
+})();
+function dayStamp(){
+  var d = new Date();
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+}
+// The first reading of the day becomes that day's starting point; a new day starts over
+function todayBaseline(pct){
+  var day = dayStamp();
+  if(todayBase.date !== day) todayBase = { date: day };
+  if(typeof todayBase[gameType] !== 'number'){
+    todayBase[gameType] = pct;
+    try{ localStorage.setItem(KEYS.today, JSON.stringify(todayBase)); }catch(e){}
+  }
+  return todayBase[gameType];
+}
+var flashPending = true;   // the full bar flashes once per visit to the start page (showMenu sets this again)
+$('masteryBar').addEventListener('animationend', function(e){ if(e.target === this) this.classList.remove('flash'); });
+function tenth(x){ return Math.floor(x*10 + 1e-9)/10; }   // floored to one decimal, as shown (the epsilon keeps 8.5 from becoming 8.4)
 function renderMastery(){   // one bar, for the chosen game type
-  var pct = totalMastery(game), shown = pct === null ? 0 : Math.floor(pct*10)/10;
-  $('masteryLabel').textContent = game.progressLabel;
-  $('masteryPct').textContent = pct === null ? '…' : oneDecimal(shown) + ' %';
+  var pct = totalMastery(game), full = pct !== null && pct >= 100 - 1e-6,
+      shown = pct === null ? 0 : full ? 100 : tenth(pct);
+  $('masteryLabel').textContent = full ? game.masteredText : game.progressLabel;
+  $('masteryPct').textContent = pct === null ? '…' : full ? '100 %' : oneDecimal(shown) + ' %';
   $('masteryFill').style.width = shown + '%';
   $('masteryBar').setAttribute('aria-valuenow', shown);
+  // A tick on the bar for every level that is still locked, at the progress where it opens (gone once reached)
+  var top = maxUnlocked();
+  $('masteryMarks').innerHTML = DIFF.levels.map(function(l, i){
+    return i > top ? '<i class="m-mark" style="left:' + l.unlockAt + '%" title="' + esc(l.name) + ' låses upp vid ' + l.unlockAt + ' %"></i>' : '';
+  }).join('');
+  $('masteryBar').classList.toggle('full', full);
+  if(!full) $('masteryBar').classList.remove('flash');
+  else if(flashPending){
+    flashPending = false;
+    var bar = $('masteryBar'); bar.classList.remove('flash'); void bar.offsetWidth; bar.classList.add('flash');   // restarts the animation
+  }
+  // "(+3,1 idag)": shown only when today's change is positive
+  var gain = pct === null ? 0 : Math.round((shown - tenth(todayBaseline(pct)))*10)/10, t = $('masteryToday');   // from the displayed (floored) values, so the numbers add up
+  t.hidden = !(gain >= 0.1);
+  if(!t.hidden) t.textContent = '(+' + oneDecimal(gain) + ' idag)';
 }
 // Results screen: only the change during the round, next to the time
 function renderEndMastery(){
@@ -1805,6 +1796,7 @@ function renderEndMastery(){
 }
 
 function renderMenu(){
+  refreshUnlocks();
   renderMastery();
   renderType();
   renderLevel();
@@ -1820,22 +1812,28 @@ function renderMenu(){
 
 $('typeSeg').addEventListener('click', function(e){
   var b = e.target.closest('button[data-t]'); if(!b) return;
-  gameType = GAME_TYPES[+b.getAttribute('data-t')].id;
+  gameType = UI.gameTypes[+b.getAttribute('data-t')].id;
   game = GAMES[gameType];
-  try{ localStorage.setItem(GAME_TYPE_KEY, gameType); }catch(err){}
+  try{ localStorage.setItem(KEYS.gameType, gameType); }catch(err){}
   renderMenu();
 });
 
 $('levelSeg').addEventListener('click', function(e){
   var b = e.target.closest('button[data-l]'); if(!b) return;
-  level = +b.getAttribute('data-l');
-  try{ localStorage.setItem(LEVEL_KEY, String(level)); }catch(err){}
+  var i = +b.getAttribute('data-l');
+  if(i > maxUnlocked()){   // locked: explain what is needed for the next level (levels open one at a time)
+    var next = maxUnlocked() + 1, st = unlockStatus(next);
+    toast(DIFF.levels[next].name + ' låses upp vid ' + st.need + ' % framsteg' + (st.pct === null ? '.' : ' (nu ' + oneDecimal(st.pct) + ' %).'));
+    return;
+  }
+  level = i;
+  try{ localStorage.setItem(KEYS.level, String(level)); }catch(err){}
   renderMenu();   // the level buttons are only updated, not rebuilt, so the focus stays on the one you clicked
 });
 
 $('othersToggle').addEventListener('change', function(){
   othersOn = this.checked;
-  try{ localStorage.setItem(OTHERS_KEY, othersOn ? '1' : '0'); }catch(err){}
+  try{ localStorage.setItem(KEYS.others, othersOn ? '1' : '0'); }catch(err){}
   renderMenu();
 });
 
@@ -1845,11 +1843,11 @@ $('groups').addEventListener('change', function(e){
   if(isOtherCat(id)){
     extras = extras.filter(function(x){ return x !== id; });
     if(e.target.checked) extras.push(id);
-    try{ localStorage.setItem(EXTRAS_KEY, JSON.stringify(extras)); }catch(err){}
+    try{ localStorage.setItem(KEYS.extras, JSON.stringify(extras)); }catch(err){}
   } else {
     selected = selected.filter(function(x){ return x !== id; });
     if(e.target.checked) selected.push(id);
-    try{ localStorage.setItem(CONTINENTS_KEY, JSON.stringify(selected)); }catch(err){}
+    try{ localStorage.setItem(KEYS.continents, JSON.stringify(selected)); }catch(err){}
   }
   renderMenu();
   var again = $('groups').querySelector('input[data-c="' + id.replace(/"/g, '\\"') + '"]');
@@ -1873,16 +1871,17 @@ function show(i){
 // Pin game, first question: the camera goes to the continent given in the place's data field.
 // Later questions leave the camera where it is (it only zooms out), and the player steers to the next place.
 function firstPinView(c){
-  var m = MODES.filter(function(m){ return m.id === c[CONTINENT_FIELD] && m.view; })[0];
+  var m = MODES.filter(function(m){ return m.id === c[FIELD.continent] && m.view; })[0];
   return m ? m.view : null;
 }
 
 function startGame(mode){
   if(!mode.pool.length) return;
+  if(game.board && mode.pool.length < 2){ toast('Det behövs minst två flaggor för att spela.'); return; }
+  stopFlags();
   clearTimeout(advanceId);
   currentMode = mode;
   totalBefore = totalMastery(game);
-  masteryBefore = masteryInfo(mode.pool);   // for the "how much did it improve" figure on the results screen
   roundRecall = [];   // chance of remembering each item at the moment it was answered (null = new)
   order = pickWeighted(mode.pool, mode.rounds);
   idx = 0;
@@ -1895,19 +1894,20 @@ function startGame(mode){
 
   $('menu').classList.remove('on');
   $('end').classList.remove('on'); document.body.classList.remove('ov');
+  G.syncDetailNote();   // the globe is on screen now
   // One history entry for the whole game (results included), so the browser's back button returns to the menu
   if(!history.state || history.state.jgq !== 'game'){ try{ history.pushState({ jgq:'game' }, ''); }catch(e){} }
   G.next(game.startView(mode, order[0]), game.smoothReset);
-  show(0);
+  if(game.board) startFlags(); else show(0);
 }
 
 function checkPin(){
-  var c = order[idx], g = G.guess, d = hav(g.lat, g.lon, c.lat, c.lon), acc = accuracy(d), ok = d < CORRECT_KM;
-  var m = learn(c, pointsFor(d));
-  results.push({ name:c.stad, km:d, acc:acc, ok:ok, m0:m.before, m1:m.after });
+  var c = order[idx], g = G.guess, d = hav(g.lat, g.lon, c.lat, c.lon), j = judgePin(d), ok = j.points === 1;
+  learn(c, j.points, j.lapse);
+  results.push({ name:c.stad, km:d, ok:ok, half:j.half });
   play(ok ? 'correct' : 'wrong');
   G.reveal(c);
-  $('msg').innerHTML = '<b>' + fmt(d) + ' km ifrån</b><br>' + (ok ? 'Rätt!' : 'Inte inom ' + CORRECT_KM + ' km') +
+  $('msg').innerHTML = '<b>' + fmt(d) + ' km ifrån</b><br>' + (ok ? 'Rätt!' : j.half ? 'Nästan rätt!' : 'Inte inom ' + PLAY.correctKm + ' km') +
     '<br><span class="g">●</span> din gissning &nbsp; <span class="t">●</span> rätt plats';
   $('btn').textContent = idx === order.length-1 ? 'Visa resultat' : 'Nästa plats';
 }
@@ -1917,8 +1917,8 @@ function answerCountry(pick){
   if(G.locked) return;
   var c = order[idx], ok = pick === c.land;
   G.locked = true;
-  var m = learn(c, ok ? 1 : 0);
-  results.push({ name:c.land, pick:pick, acc: ok ? 100 : 0, ok:ok, m0:m.before, m1:m.after });
+  learn(c, ok ? 1 : 0);
+  results.push({ name:c.land, ok:ok });
   play(ok ? 'correct' : 'wrong');
   Array.prototype.forEach.call($('choices').children, function(b){
     var n = b.getAttribute('data-n');
@@ -1927,7 +1927,7 @@ function answerCountry(pick){
   });
   flyTag(c.land, ok, infoOf(c).view, c.cat.flags ? flagCode(c.land) : null);
   clearTimeout(advanceId);
-  advanceId = setTimeout(advance, ok ? NEXT_DELAY_OK : NEXT_DELAY_WRONG);
+  advanceId = setTimeout(advance, ok ? PLAY.nextDelayOk : PLAY.nextDelayWrong);
 }
 
 // Arrow at the screen edge pointing to the country when the player has turned it out of view. Updated every frame.
@@ -1964,7 +1964,6 @@ window.addEventListener('resize', function(){
 
 // The country's name rises from just above the country: green when right, red when wrong
 // Flags (lipis/flag-icons, 4x3). The code is found from the Swedish country name with the browser's own list of names.
-var FLAG_DIR = 'assets/flags/';
 // Names that differ from the browser's: 'name in platser.js': 'code'. Missing ones are listed in the console.
 var FLAG_CODES = {
   'Vitryssland':'by', 'Burma':'mm', 'Myanmar':'mm', 'Elfenbenskusten':'ci', 'Republiken Kongo':'cg', 'Demokratiska republiken Kongo':'cd',
@@ -1995,14 +1994,14 @@ function flagCode(name){
 }
 function addFlag(el, code){
   var img = document.createElement('img');
-  img.className = 'flag'; img.alt = ''; img.src = FLAG_DIR + code + '.svg';
+  img.className = 'flag'; img.alt = ''; img.src = FILES.flags + code + '.svg';
   img.onerror = function(){ img.remove(); };
   el.insertBefore(img, el.firstChild);
 }
 
 // Makes the floating name and its flag TAG_SCALE times the size given by the stylesheet
 function enlargeTag(el){
-  var TAG_SCALE = window.innerWidth < TAG_MOBILE_PX ? TAG_SCALE_MOBILE : TAG_SCALE_DESKTOP;
+  var TAG_SCALE = window.innerWidth < UI.tagMobilePx ? UI.tagScaleMobile : UI.tagScaleDesktop;
   var img = el.querySelector('img'), w = 0, h = 0;
   if(img){ var s = getComputedStyle(img); w = parseFloat(s.width) || 0; h = parseFloat(s.height) || 0; }   // measure first
   el.style.fontSize = parseFloat(getComputedStyle(el).fontSize)*TAG_SCALE + 'px';
@@ -2030,10 +2029,10 @@ function flyTag(text, ok, view, code){
   if(code) addFlag(el, code);
   el.style.left = clamp(a.x, 80, window.innerWidth - 80) + 'px';
   el.style.top = Math.max(120, Math.min(a.y, b.y) - 10) + 'px';
-  el.style.animationDuration = ((ok ? NEXT_DELAY_OK : NEXT_DELAY_WRONG) - 150) + 'ms';
+  el.style.animationDuration = ((ok ? PLAY.nextDelayOk : PLAY.nextDelayWrong) - 150) + 'ms';
   el.addEventListener('animationend', function(){ el.remove(); });
   // With reduced motion there is no animation and so no animationend: remove it when its time is up
-  setTimeout(function(){ el.remove(); }, (ok ? NEXT_DELAY_OK : NEXT_DELAY_WRONG) - 150);
+  setTimeout(function(){ el.remove(); }, (ok ? PLAY.nextDelayOk : PLAY.nextDelayWrong) - 150);
   $('tags').appendChild(el);
   enlargeTag(el); fitTag(el, a.x);
 }
@@ -2044,10 +2043,165 @@ $('choices').addEventListener('click', function(e){
   b.blur();   // so Space/Enter means "next"
 });
 
+/* ---------- Flag game: the board ----------
+   FB holds the state of the round on the screen (null when there is none):
+     items   one per flag, in the order of the left column: { c: the item, solved, lapsed }
+     fEl/nEl the flag button and the name button of item i
+     sel     what the player has picked so far: { side: 'f' | 'n', i, el }
+     solved  pairs solved so far;  byPlayer  pairs solved so far, in order (sets the size of the gain)
+   An item's index i is its identity: a flag and a name match when they have the same i. */
+var FB = null;
+var SVGNS = 'http://www.w3.org/2000/svg';
+
+function fbLater(fn, ms){   // a timer that dies with the round (stopFlags clears them all)
+  var round = FB;
+  FB.timers.push(setTimeout(function(){ if(FB === round) fn(); }, ms));
+}
+// A plain random order for the names. A name may well end up in the same row as its flag: that is information the player can use
+function fbShuffled(n){
+  var ids = [];
+  for(var i = 0; i < n; i++) ids.push(i);
+  return shuffle(ids);
+}
+
+function startFlags(){
+  stopFlags();
+  var n = order.length, right = fbShuffled(n);
+  FB = { n: n, items: order.map(function(c){ return { c: c, solved: false, lapsed: false }; }),
+         fEl: [], nEl: [], sel: null, solved: 0, byPlayer: 0, locked: false, lines: [], timers: [], t1: 0 };
+  $('fb').style.setProperty('--n', n);
+  $('fb').className = 'fb enter';
+  $('fbFlags').innerHTML = FB.items.map(function(it, i){
+    return '<button type="button" class="fb-item fb-flag" data-s="f" data-i="' + i + '" style="--i:' + i + '" aria-label="Flagga ' + (i + 1) + '">' +
+           '<img alt="" draggable="false" src="' + FILES.flags + it.c.flag + '.svg"></button>';
+  }).join('');
+  $('fbNames').innerHTML = right.map(function(i, k){
+    return '<button type="button" class="fb-item fb-name" data-s="n" data-i="' + i + '" style="--i:' + k + '">' + esc(FB.items[i].c.land) + '</button>';
+  }).join('');
+  Array.prototype.forEach.call($('fbFlags').children, function(b){ FB.fEl[+b.getAttribute('data-i')] = b; });
+  Array.prototype.forEach.call($('fbNames').children, function(b){ FB.nEl[+b.getAttribute('data-i')] = b; });
+  fbLater(function(){ $('fb').classList.remove('enter'); }, 900 + n*70);
+  document.body.classList.add('flags');
+  $('btn').hidden = true; $('choices').hidden = true; $('arrow').hidden = true; arrowView = null;
+  G.pinOff = true; G.highlight(null); G.setLift(0);
+  $('city').textContent = 'Para ihop flaggorna';
+  $('hint').textContent = 'Tryck på en flagga och sedan på ett land';
+  fbCount();
+}
+
+function stopFlags(){
+  if(FB) FB.timers.forEach(clearTimeout);
+  FB = null;
+  $('fbFlags').innerHTML = ''; $('fbNames').innerHTML = ''; $('fbLines').innerHTML = '';
+  $('fb').className = 'fb';
+  document.body.classList.remove('flags');
+}
+
+function fbCount(){ $('count').textContent = FB.solved + ' / ' + FB.n; }
+
+function fbClearSel(){
+  if(FB.sel) FB.sel.el.classList.remove('sel');
+  FB.sel = null;
+}
+
+// A click on a flag or a name: pick it, or (if the other side was already picked) make the pair
+function fbClick(el){
+  if(!FB || FB.locked || el.disabled) return;
+  var side = el.getAttribute('data-s'), i = +el.getAttribute('data-i'), sel = FB.sel;
+  if(sel && sel.side !== side){
+    fbClearSel();
+    fbPair(side === 'f' ? i : sel.i, side === 'n' ? i : sel.i, sel.side === 'n');   // rev: the country was picked first
+    return;
+  }
+  fbClearSel();
+  if(sel && sel.el === el) return;   // the same one again: picked off
+  FB.sel = { side: side, i: i, el: el };
+  el.classList.add('sel');
+}
+
+function fbPair(f, nm, rev){
+  var it = FB.items[f];
+  if(f === nm){
+    // Right. The gain shrinks for every flag already solved (FLAGS.gainSteps); the last one counts too
+    var steps = FLAGS.gainSteps, w = steps[Math.min(FB.byPlayer, steps.length - 1)];
+    FB.byPlayer++;
+    learn(it.c, 1, null, w);
+    fbSolve(f, rev);
+    play('correct');
+    if(FB.solved === FB.n) fbComplete();
+  } else {
+    // Wrong. A flag gets one lapse per round, however many wrong pairs it takes part in
+    if(!it.lapsed){ it.lapsed = true; learn(it.c, 0); }
+    play('wrong');
+    fbMiss(f, nm, rev);
+  }
+}
+
+function fbSolve(i, rev){
+  var it = FB.items[i];
+  it.solved = true; FB.solved++;
+  [FB.fEl[i], FB.nEl[i]].forEach(function(b){ b.classList.add('solved'); b.disabled = true; });
+  fbLine(i, i, 'ok', rev);
+  fbCount();
+}
+
+function fbMiss(f, nm, rev){
+  var a = FB.fEl[f], b = FB.nEl[nm], L = fbLine(f, nm, 'bad', rev);
+  a.classList.add('miss'); b.classList.add('miss');
+  fbLater(function(){ L.g.classList.add('fade'); }, Math.max(0, FLAGS.missMs - 280));
+  fbLater(function(){
+    a.classList.remove('miss'); b.classList.remove('miss');
+    if(L.g.parentNode) L.g.parentNode.removeChild(L.g);
+    FB.lines.splice(FB.lines.indexOf(L), 1);
+  }, FLAGS.missMs);
+}
+
+function fbComplete(){
+  FB.locked = true; FB.t1 = Date.now();
+  clearInterval(timerId); tick();
+  results = FB.items.map(function(it){ return { name: it.c.land, ok: !it.lapsed, code: it.c.flag }; });
+  $('fb').classList.add('done');   // the results sound plays with the results screen (finish)
+  fbLater(finish, FLAGS.doneMs);
+}
+
+// A line from the right edge of the flag to the left edge of the name. Positions come from layout (offsetLeft and so on),
+// not from getBoundingClientRect, so a card that is mid-animation (scaled or shaking) does not bend the line.
+// rev: the player picked the country first, so the line is drawn from the country to the flag
+function fbLine(f, nm, kind, rev){
+  var g = document.createElementNS(SVGNS, 'g'), p = document.createElementNS(SVGNS, 'path'),
+      a = document.createElementNS(SVGNS, 'circle'), b = document.createElementNS(SVGNS, 'circle');
+  g.setAttribute('class', 'ln ln-' + kind);
+  p.setAttribute('pathLength', '1');   // so the draw-in animation does not depend on the real length
+  a.setAttribute('r', '5'); b.setAttribute('r', '5');
+  g.appendChild(p); g.appendChild(a); g.appendChild(b);
+  $('fbLines').appendChild(g);
+  var L = { g: g, p: p, a: a, b: b, f: f, n: nm, rev: !!rev };
+  fbPlace(L);
+  FB.lines.push(L);
+  return L;
+}
+function fbPlace(L){
+  var fe = FB.fEl[L.f], ne = FB.nEl[L.n],
+      x1 = fe.offsetLeft + fe.offsetWidth, y1 = fe.offsetTop + fe.offsetHeight/2,
+      x2 = ne.offsetLeft, y2 = ne.offsetTop + ne.offsetHeight/2, dx = Math.max(24, (x2 - x1)*0.5);
+  if(L.rev){ var tx = x1, ty = y1; x1 = x2; y1 = y2; x2 = tx; y2 = ty; dx = -dx; }   // start at the name, end at the flag
+  L.p.setAttribute('d', 'M' + x1 + ' ' + y1 + ' C' + (x1 + dx) + ' ' + y1 + ' ' + (x2 - dx) + ' ' + y2 + ' ' + x2 + ' ' + y2);
+  L.a.setAttribute('cx', x1); L.a.setAttribute('cy', y1);   // a: where the line starts (pops at once)
+  L.b.setAttribute('cx', x2); L.b.setAttribute('cy', y2);   // b: where it ends (pops when the line arrives)
+}
+
+$('fb').addEventListener('click', function(e){
+  var b = e.target.closest('.fb-item'); if(!b) return;
+  fbClick(b);
+  if(e.detail > 0) b.blur();   // a mouse or touch click: Space/Enter must not repeat it (a keyboard click, detail 0, keeps its focus)
+});
+window.addEventListener('resize', function(){ if(FB) FB.lines.forEach(fbPlace); });
+
 /* --- Results screen note: shown when the round only had items the player knows well right now --- */
 function setupInfo(show){
   var box = $('rInfoBox');
   box.hidden = !show;
+  if(!show) box.innerHTML = '';
   // the pulsing exclamation mark restarts every time, because the content is rebuilt
   if(show) box.innerHTML = '<span class="info-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg></span>' +
     '<span>Du kan dessa ' + game.poolUnit(currentMode.pool) + ' bra <b>just nu</b>, ' +
@@ -2056,26 +2210,29 @@ function setupInfo(show){
 
 function finish(){
   clearInterval(timerId); clearTimeout(advanceId); tick();
-  var right = results.filter(function(r){ return r.ok; }).length, allRight = right === results.length;
+  var score = results.reduce(function(s, r){ return s + (r.ok ? 1 : r.half ? 0.5 : 0); }, 0),   // yellow (half) answers count 0.5
+      allRight = results.every(function(r){ return r.ok; });
   play(allRight ? 'success' : 'verycorrect');
+  $('count').textContent = '';   // no stale question counter behind the results
   $('choices').hidden = true;
   $('rTitle').textContent = currentMode.label;
-  $('rScore').textContent = right + ' / ' + results.length;
+  $('rScore').textContent = score.toLocaleString('sv', { maximumFractionDigits: 1 }) + ' / ' + results.length;
   $('rScoreLabel').textContent = game.scoreLabel;
-  $('rTime').textContent = clock(Date.now() - t0);
-  var after = masteryInfo(currentMode.pool);
+  $('rScore').parentNode.hidden = !!game.board;   // flags: you play until everything is right, so there is no "4 / 5"
+  $('rTime').textContent = clock((game.board && FB ? FB.t1 : Date.now()) - t0);
   // The note: only when every answer was right and every item was already well known when it was answered
-  setupInfo(!after.gold && allRight && roundRecall.length > 0 &&
-            roundRecall.every(function(r){ return r !== null && r >= SATURATED_RECALL; }));
+  setupInfo(!poolMastered(currentMode.pool) && allRight && roundRecall.length > 0 &&
+            roundRecall.every(function(r){ return r !== null && r >= SRS.saturatedRecall; }));
   $('rH1').textContent = game.colName;
-  $('rH2').textContent = game.colValue; $('rH2').hidden = false;
-  $('rH3').hidden = true;
+  $('rH2').textContent = game.colValue;
   $('rRows').innerHTML = results.map(function(r){
-    var cls = r.ok ? 'ok' : 'no';
-    return '<tr><td class="' + cls + '">' + esc(r.name) + '</td><td class="n ' + cls + '">' + game.resultCell(r) + '</td></tr>';
+    var cls = r.ok ? 'ok' : r.half ? 'half' : 'no';
+    return '<tr><td class="' + cls + '">' + (r.code ? '<img class="r-flag" alt="" src="' + FILES.flags + r.code + '.svg">' : '') + esc(r.name) + '</td><td class="n ' + cls + '">' + game.resultCell(r) + '</td></tr>';
   }).join('');
   $('end').classList.add('on'); document.body.classList.add('ov');
+  G.syncDetailNote();
   renderEndMastery();
+  refreshUnlocks(true);   // "Ny nivå upplåst"
 }
 
 // Move on to the next question, or to the results. Used by the main button and by the country game's timer.
@@ -2098,11 +2255,18 @@ window.addEventListener('popstate', function(){
   else if(history.state && history.state.jgq === 'game'){ try{ history.replaceState(null, ''); }catch(e){} }   // "forward" while in the menu
 });
 
+// Arrow keys and WASD steer the camera around the globe while they are held.
+var KEY_DIRS = { ArrowLeft:'left', a:'left', ArrowRight:'right', d:'right', ArrowUp:'up', w:'up', ArrowDown:'down', s:'down' };
+function keyDir(e){ return KEY_DIRS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; }
 // Space or Enter does the same as the main button (the end screen's button when it is open).
 // While the menu is open the keys are left alone, so Tab + Enter works on the menu buttons.
 // In the country game, the number keys pick an alternative.
 document.addEventListener('keydown', function(e){
   if($('menu').classList.contains('on') || e.repeat) return;
+  var dir = keyDir(e);
+  if(dir && G && !game.board && !e.ctrlKey && !e.metaKey && !e.altKey && !$('end').classList.contains('on')){
+    e.preventDefault(); G.setKey(dir, true); return;
+  }
   if(/^[1-9]$/.test(e.key) && !$('choices').hidden && !$('choices').classList.contains('waiting') && !$('end').classList.contains('on')){
     var c = $('choices').children[+e.key - 1];
     if(c && !c.disabled) c.click();
@@ -2113,11 +2277,13 @@ document.addEventListener('keydown', function(e){
   e.preventDefault();
   ($('end').classList.contains('on') ? $('again') : $('btn')).click();
 });
+document.addEventListener('keyup', function(e){ var dir = keyDir(e); if(dir && G) G.setKey(dir, false); });
+window.addEventListener('blur', function(){ if(G) G.releaseKeys(); });   // a key released outside the window
 
 function fail(title, detail){ $('menu').classList.remove('on'); document.body.classList.remove('ov'); $('city').textContent = title; $('msg').textContent = detail; }
 
 function boot(){
-  if(!window.THREE) return fail('Three.js hittades inte', THREE_SRC + ' laddades men definierar inte THREE. Använd den klassiska versionen (t.ex. r128).');
+  if(!window.THREE) return fail('Three.js hittades inte', FILES.three + ' laddades men definierar inte THREE. Använd den klassiska versionen (t.ex. r128).');
   if(!CITIES.length) return fail('Fil saknas', 'Kunde inte läsa platser från platser.js. Kontrollera att filen ligger i samma mapp.');
   try{
     G = createGlobe($('geo'), function(){
@@ -2125,7 +2291,7 @@ function boot(){
       $('msg').textContent = 'Tryck igen för att flytta nålen, eller kontrollera svaret.';
     });
     G.onFrame = updateArrow;
-    $('arrow').style.color = HIGHLIGHT_COLOR;
+    $('arrow').style.color = HILITE.color;
     renderSun();
     showMenu();
     // In the background; the menu is redrawn as each file is ready. Countries first, so they get the whole connection.
@@ -2142,9 +2308,9 @@ renderMenu();
 (function loadThree(){
   if(window.THREE) return boot();
   var s = document.createElement('script');
-  var done = loadLog('Three.js', THREE_SRC);
-  s.src = THREE_SRC; s.onload = function(){ done(); requestAnimationFrame(function(){ setTimeout(boot, 0); }); };   // let the menu paint first
-  s.onerror = function(){ fail('Fil saknas', 'Kunde inte ladda ' + THREE_SRC + ' från den här mappen.'); };
+  var done = loadLog('Three.js', FILES.three);
+  s.src = FILES.three; s.onload = function(){ done(); requestAnimationFrame(function(){ setTimeout(boot, 0); }); };   // let the menu paint first
+  s.onerror = function(){ fail('Fil saknas', 'Kunde inte ladda ' + FILES.three + ' från den här mappen.'); };
   document.head.appendChild(s);
 })();
 })();
