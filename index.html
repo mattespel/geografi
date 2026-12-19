@@ -86,7 +86,7 @@ body.country #msg{display:none}
 /* ---------- Flag game: five flags on the left, five names on the right ---------- */
 #flags{position:fixed;inset:0;z-index:1;display:none;align-items:center;justify-content:center;touch-action:none;
   padding:calc(96px + env(safe-area-inset-top,0px)) 16px calc(24px + env(safe-area-inset-bottom,0px));
-  background:radial-gradient(ellipse at 50% 45%,rgba(6,13,22,.55),rgba(4,7,13,.9) 75%);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+  background:radial-gradient(ellipse at 50% 45%,rgba(6,13,22,.55),rgba(4,7,13,.9) 75%)}
 body.flags #flags{display:flex}
 body.flags #msg{display:none}
 .fb{--n:5;position:relative;width:min(760px,100%);height:min(100%,560px);display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr);column-gap:clamp(56px,15vw,160px)}
@@ -104,8 +104,10 @@ body.flags #msg{display:none}
 @media (hover:hover){.fb-item:hover:not(:disabled):not(.sel){border-color:var(--dim);transform:translateY(-2px)}}
 /* chosen: lifts, glows gold and pulses until its partner is picked */
 .fb-item.sel{border-color:var(--gold);background:rgba(38,34,14,.88);transform:scale(1.04);z-index:3;
-  box-shadow:0 0 0 3px rgba(255,210,74,.25),0 10px 28px rgba(0,0,0,.5);animation:fbsel 1.3s ease-in-out infinite}
-@keyframes fbsel{50%{box-shadow:0 0 0 7px rgba(255,210,74,.1),0 10px 28px rgba(0,0,0,.5)}}
+  box-shadow:0 0 0 3px rgba(255,210,74,.25),0 10px 28px rgba(0,0,0,.5)}
+/* the pulse is a ring that spreads out and fades (transform + opacity only, so it stays cheap on phones) */
+.fb-item.sel::after{content:"";position:absolute;inset:-3px;border-radius:16px;border:2px solid var(--gold);opacity:0;pointer-events:none;animation:fbselring 1.3s ease-out infinite}
+@keyframes fbselring{from{opacity:.7;transform:scale(1)}to{opacity:0;transform:scale(1.1,1.25)}}
 /* wrong pair: red, shakes, and is clickable again when the red line has gone */
 .fb-item.miss{border-color:var(--guess);background:rgba(209,67,43,.28);pointer-events:none;animation:fbshake .45s ease-in-out}
 @keyframes fbshake{0%,100%{transform:none}20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
