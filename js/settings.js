@@ -118,7 +118,7 @@ window.JGQ_SETTINGS = {
     // rest easier, so it is worth less. Even the last one (found by elimination, but still clicked by the player) sticks a little.
     gainSteps: [1, 0.8, 0.6, 0.4, 0.2],
     missMs: 800,                       // how long a wrong (red) line stays on the screen
-    doneMs: 1500                       // celebration on the board before the results page
+    doneMs: 1600                       // celebration on the board before the results page
   },
 
   /* ---------- Menu and interface ---------- */
