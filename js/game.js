@@ -1076,7 +1076,7 @@ var FLAG_LIST = [];   // filled by loadCountries: a copy of every country item t
 var FlagGame = {
   id: 'flagga', bodyClass: false, smoothReset: false, othersSwitch: false, board: true, rounds: FLAGS.count,
   modesTitle: 'Flaggor', progressLabel: 'Framsteg', masteredText: 'Grattis! Du kan alla flaggor.', scoreLabel: '', colName: 'Land', colValue: 'Första försöket',
-  lead: function(){ return 'Para ihop flaggor med länder, ' + FLAGS.count + ' flaggor per omgång.'; },
+  lead: function(){ return 'Para ihop flaggor med länder, fem flaggor per omgång.'; },
   emptyText: function(){
     return countriesState === 'loading' ? 'Laddar flaggor…'
          : countriesState === 'error' ? 'Kunde inte ladda ' + FILES.countries
@@ -1364,27 +1364,15 @@ function helpHtml(){
     '<ul>' +
       '<li><b>Länder:</b> jorden snurrar till ett land. Välj rätt namn bland tre alternativ. På dator kan du också trycka 1, 2 eller 3.</li>' +
       '<li><b>Städer:</b> du får ett stadsnamn. Tryck på jordgloben för att sätta din nål, flytta den om det behövs och tryck på Kontrollera svar (eller Mellanslag eller Enter).</li>' +
-      '<li><b>Flaggor:</b> ' + FLAGS.count + ' flaggor till vänster och lika många länder till höger. Tryck på en flagga och sedan på ett land för att para ihop dem. Rätt blir en grön linje, fel en röd som försvinner igen. Du spelar tills alla är rätt.</li>' +
-      '<li>Dra för att snurra och nyp eller scrolla för att zooma. På dator kan du också styra med piltangenterna eller WASD.</li>' +
-      '<li>En omgång är ' + rounds + ' frågor (i Flaggor: ' + FLAGS.count + ' flaggor som ska paras ihop).</li>' +
+      '<li><b>Flaggor:</b> Tryck på en flagga och sedan på ett land för att para ihop dem. Du spelar tills alla är rätt.</li>' +
     '</ul>' +
-    '<h3>Vad räknas som rätt i Städer?</h3>' +
-    '<ul>' +
-      '<li><span class="m-dot m-dot-ok"></span><b>Rätt:</b> din nål är mindre än ' + PLAY.correctKm + ' km från staden.</li>' +
-      '<li><span class="m-dot m-dot-half"></span><b>Nästan rätt:</b> ' + PLAY.correctKm + '–' + PLAY.nearKm + ' km bort. Räknas som ett halvt rätt (gult på resultatsidan) och sänker ditt minne mindre än ett vanligt fel.</li>' +
-      '<li><span class="m-dot m-dot-no"></span><b>Fel:</b> ' + PLAY.nearKm + ' km eller mer.</li>' +
-    '</ul>' +
+    '<p>Dra för att snurra och nyp eller scrolla för att zooma. På dator kan du också styra med piltangenterna eller WASD.</p>' +
+    '<h3>Svårighet</h3>' +
+    '<p><b>Lätt</b> tar med bara de lättaste länderna, städerna och flaggorna, <b>Medel</b> tar med några till, och <b>Svårt</b> tar med alla länder, städer och flaggor i världen. Inget annat ändras.</p>' +
     '<h3>Framsteg</h3>' +
-    '<p>Stapeln visar hur väl du kan alla länder eller städer i det valda spelläget, på lång sikt. Det är ett genomsnitt över allt: sådant du inte har övat på räknas som 0, och det du glömmer tappar värde med tiden. Framstegen sparas i din webbläsare. Siffran &quot;(+3,1 idag)&quot; visar hur långt du har kommit sedan dagen började. 100&nbsp;% betyder att du kan alla.</p>' +
-    '<p>Svårare nivåer låses upp av framstegen: ' + unlocks + '. Strecken på stapeln visar var.</p>' +
-    '<p><b>Flaggor:</b> ' + (FLAGS.gainSteps.length < FLAGS.count
-      ? 'de första ' + FLAGS.gainSteps.length + ' flaggorna du paras ihop rätt påverkar minnet' + (FLAGS.gainSteps.some(function(x){ return x !== 1; })
-          ? ' (' + FLAGS.gainSteps.map(function(x){ return Math.round(x*100) + '&nbsp;%'; }).join(', ') + ' av full effekt)' : ' fullt ut') +
-        '. ' + (FLAGS.count - FLAGS.gainSteps.length === 1 ? 'Den sista' : 'De sista') + ' hittar du genom uteslutning, så de påverkar inte minnet alls. '
-      : 'varje flagga du paras ihop rätt påverkar minnet. ') +
-      'Ett felpar räknas som fel högst en gång per flagga och omgång.</p>' +
+    '<p>Stapeln visar hur väl du kan alla länder, städer eller flaggor i det valda spelläget, på lång sikt. Om du över lite varje dag tar det några veckor att nå 100 %.</p>' +
     '<h3>Minne</h3>' +
-    '<p>De tre staplarna vid varje kategori visar hur väl du minns den just nu. Fler gröna staplar betyder bättre minne. Minnet bleknar med tiden, så staplarna kan krympa om du pausar några dagar. Då är det dags att repetera.</p>';
+    '<p>De tre staplarna vid varje kategori visar hur väl du minns den just nu. Fler gröna staplar betyder bättre minne. Minnet bleknar med tiden, så staplarna kan krympa om du pausar några dagar.</p>';
 }
 var helpOpener = null;
 function openHelp(){
@@ -1787,14 +1775,17 @@ function quizHtml(q){
 }
 
 /* --- Total mastery over all game types, levels and categories --- */
-// Mean mastery of all items of a game, in percent. It uses cityMastery, the same formula as the menu cards and the
-// results screen. Never-seen items count as 0. null while the item lists are still downloading.
+// Mean mastery in percent over the best SRS.masteredShare of a game's items (95 %): the weakest remainder is ignored, so 100 % is reachable
+// even when a few items lag behind. It uses cityMastery, the same formula as the menu cards and the results screen.
+// Never-seen items count as 0 (they are the first to fall in the ignored part). null while the item lists are still downloading.
 var totalBefore = null;
 function totalMastery(g){
   if(g.isLoading()) return null;
   var now = Date.now(), list = g.trackedItems();
   if(!list.length) return null;
-  return list.reduce(function(total, c){ return total + cityMastery(progress[c.key], now); }, 0)/list.length*100;
+  var m = list.map(function(c){ return cityMastery(progress[c.key], now); }).sort(function(a, b){ return b - a; }),
+      k = Math.max(1, Math.min(m.length, Math.ceil(m.length*SRS.masteredShare - 1e-9)));
+  return m.slice(0, k).reduce(function(s, x){ return s + x; }, 0)/k*100;
 }
 function oneDecimal(x){ return x.toLocaleString('sv', { minimumFractionDigits:1, maximumFractionDigits:1 }); }
 /* --- "Idag": progress gained since the first reading today, per game type, saved in localStorage --- */
@@ -1826,11 +1817,6 @@ function renderMastery(){   // one bar, for the chosen game type
   $('masteryPct').textContent = pct === null ? '…' : full ? '100 %' : oneDecimal(shown) + ' %';
   $('masteryFill').style.width = shown + '%';
   $('masteryBar').setAttribute('aria-valuenow', shown);
-  // A tick on the bar for every level that is still locked, at the progress where it opens (gone once reached)
-  var top = maxUnlocked();
-  $('masteryMarks').innerHTML = DIFF.levels.map(function(l, i){
-    return i > top ? '<i class="m-mark" style="left:' + l.unlockAt + '%" title="' + esc(l.name) + ' låses upp vid ' + l.unlockAt + ' %"></i>' : '';
-  }).join('');
   $('masteryBar').classList.toggle('full', full);
   if(!full) $('masteryBar').classList.remove('flash');
   else if(flashPending){
@@ -1868,6 +1854,8 @@ function renderMenu(){
 
 $('typeSeg').addEventListener('click', function(e){
   var b = e.target.closest('button[data-t]'); if(!b) return;
+  var newType = UI.gameTypes[+b.getAttribute('data-t')].id;
+  if(newType !== gameType) flashPending = true;   // blinka igen när man byter till ett läge
   gameType = UI.gameTypes[+b.getAttribute('data-t')].id;
   game = GAMES[gameType];
   if(G && !game.board) G.loadDetail();   // start fetching the full globe while the player is still in the menu
@@ -2103,7 +2091,7 @@ $('choices').addEventListener('click', function(e){
 
 /* ---------- Flag game: the board ----------
    FB holds the state of the round on the screen (null when there is none):
-     items   one per flag, in the order of the left column: { c: the item, solved, lapsed }
+     items   one per flag, in the order of the left column: { c: the item, solved, lapsed (missed at least once), tried (its first attempt has been counted) }
      fEl/nEl the flag button and the name button of item i
      sel     what the player has picked so far: { side: 'f' | 'n', i, el }
      solved  pairs solved so far;  byPlayer  pairs solved so far, in order (sets the size of the gain)
@@ -2125,7 +2113,7 @@ function fbShuffled(n){
 function startFlags(){
   stopFlags();
   var n = order.length, right = fbShuffled(n);
-  FB = { n: n, items: order.map(function(c){ return { c: c, solved: false, lapsed: false }; }),
+  FB = { n: n, items: order.map(function(c){ return { c: c, solved: false, lapsed: false, tried: false }; }),
          fEl: [], nEl: [], sel: null, solved: 0, byPlayer: 0, locked: false, lines: [], timers: [], t1: 0 };
   $('fb').style.setProperty('--n', n);
   $('fb').className = 'fb enter';
@@ -2180,16 +2168,18 @@ function fbClick(el){
 function fbPair(f, nm, rev){
   var it = FB.items[f];
   if(f === nm){
-    // Right. FLAGS.gainSteps says how much each solved flag teaches the model; past the end of the list (the last flag, found by
+    // Right. A flag teaches the model only on its FIRST attempt of the round: if it was already tried (and missed) nothing more is learned.
+    // FLAGS.gainSteps says how much each flag solved right away teaches the model; past the end of the list (the last flag, found by
     // elimination) nothing is learned
     var w = FLAGS.gainSteps[FB.byPlayer++];
-    if(w != null) learn(it.c, 1, null, w);
+    if(!it.tried){ it.tried = true; if(w != null) learn(it.c, 1, null, w); }
     fbSolve(f, rev);
     play('correct');
     if(FB.solved === FB.n) fbComplete();
   } else {
-    // Wrong. A flag gets one lapse per round, however many wrong pairs it takes part in
-    if(!it.lapsed){ it.lapsed = true; learn(it.c, 0); }
+    // Wrong. Only the first attempt counts, so a flag gets one lapse per round at most and only if it was missed first
+    it.lapsed = true;
+    if(!it.tried){ it.tried = true; learn(it.c, 0); }
     play('wrong');
     fbMiss(f, nm, rev);
   }
