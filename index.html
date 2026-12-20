@@ -306,8 +306,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .m-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}
 .m-dot-ok{background:#4cc790}.m-dot-half{background:#f0c040}.m-dot-no{background:#e8806b}
 .m-barwrap{position:relative}
-.m-marks{position:absolute;inset:0;pointer-events:none}
-.m-mark{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--text);box-shadow:0 0 0 2px var(--bg);pointer-events:auto}
 /* each time the start page is shown at 100 %: one glow round the bar and one highlight sweeping over it (JS adds .flash, and removes it again) */
 .m-progress.flash{animation:fullglow 1.8s ease-out .3s 1}
 .m-progress.full.flash i{position:relative}
@@ -386,7 +384,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 
   <div class="m-mastery">
     <div class="m-mastery-head"><span id="masteryLabel">Framsteg</span><span class="m-mastery-val"><b id="masteryPct">…</b><span id="masteryToday" class="m-today" hidden></span></span></div>
-    <div class="m-barwrap"><div class="m-progress" id="masteryBar" role="progressbar" aria-labelledby="masteryLabel" aria-valuemin="0" aria-valuemax="100"><i id="masteryFill"></i></div><div id="masteryMarks" class="m-marks"></div></div>
+    <div class="m-barwrap"><div class="m-progress" id="masteryBar" role="progressbar" aria-labelledby="masteryLabel" aria-valuemin="0" aria-valuemax="100"><i id="masteryFill"></i></div></div>
   </div>
   <div id="worldCard"></div>
 
