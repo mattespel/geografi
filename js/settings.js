@@ -111,7 +111,8 @@ window.JGQ_SETTINGS = {
   /* ---------- Flag game: match flags with country names ----------
      Five flags on the left, five country names on the right. The player plays until every pair is right.
      The flags are drawn like the questions of the other games (weighted by the spaced-repetition model, within the chosen
-     continents and difficulty level). A flag gets at most ONE lapse per round, however many wrong pairs it is part of. */
+     continents and difficulty level). A flag updates its stability at most ONCE per round, on its first attempt (right = gain, wrong = lapse); a
+     later try in the same round (wrong, then right) changes nothing. */
   flags: {
     count: 5,                          // flags per round
     // Share of the normal gain for the 1st, 2nd, 3rd ... flag matched correctly. Flags beyond the end of the list are not learned
@@ -164,6 +165,7 @@ window.JGQ_SETTINGS = {
     unmasteredBase: 0.6,      // share of the bonus that every not-fully-mastered item gets, however close to mastered it is
     masteredAt: 0.9999,       // an item with at least this mastery gets no bonus (it is reached at a stability of masteryTargetDays)
     // Mastery shown in the menu
+    masteredShare: 0.95,      // the progress bar reaches 100 % when this share of the items is fully mastered (the weakest rest is ignored)
     masteryTargetDays: 30,    // fully mastered at this many days of stability (logarithmic scale)
     masteryRecallBase: 0.5,   // mastery fades with time down to this share of its stability-based value
     masterAvg: 0.95,          // gold star: average mastery at least this ...
