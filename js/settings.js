@@ -68,7 +68,6 @@ window.JGQ_SETTINGS = {
 
   /* ---------- Textures ---------- */
   textures: {
-    monthly: true,         // use earth_MM.avif for the current month, falling back to files.textureFallback
     lights: 1.0,           // brightness of the city lights on the night side (0 = none)
     nightBlack: 0.07       // ignore night-image pixels darker than this (0-1), so a not-quite-black ocean adds no tint
   },
@@ -77,7 +76,6 @@ window.JGQ_SETTINGS = {
   files: {
     three: 'js/three.min.js',
     textureDir: TEXTURE_DIR,
-    textureFallback: 'earth.avif',                         // TODO from the old code: remove this fallback when no longer needed
     texturePreview: TEXTURE_DIR + 'earth_preview.avif',    // small image shown while the full texture loads
     textureNight: 'assets/textures/earth_night_4k.avif',   // NASA Black Marble; if missing there are simply no lights
     countries: 'js/ne_50m_admin_0_countries.json',         // Natural Earth country shapes
@@ -120,7 +118,7 @@ window.JGQ_SETTINGS = {
     // clicking it says nothing about what the player knows. (A miss made earlier in the round still counts as a lapse.)
     gainSteps: [1, 1, 1, 1],
     missMs: 800,                       // how long a wrong (red) line stays on the screen
-    doneMs: 2200                       // celebration on the board before the results page
+    doneMs: 2000                       // celebration on the board before the results page
   },
 
   /* ---------- Menu and interface ---------- */
@@ -150,27 +148,21 @@ window.JGQ_SETTINGS = {
     lapseFactor: 0.5,         // a wrong answer multiplies stability by this (pin game: 200 km or more away)
     gain: 3.0,                // largest stability increase for a correct answer (placing a pin = production)
     minGain: 0.10,            // a correct answer always raises stability by at least this fraction, so cramming is not pointless
-    log: true,                // print one console line per answer showing how the model reacted
     firstStability: 3,        // first meeting with an item: correct
-    // Selection weights: cities due for repetition weigh most, new ones a little, well-known ones very little
-    recallHigh: 0.85,         // above this chance of remembering, an item counts as "known right now"
+    // Selection weights: the less likely you are to remember an item, the more it weighs (exponentially, no thresholds)
     recallAfterLapse: 0.5,    // an item last answered wrongly is held at or below this until answered correctly again
-    dueWeight: 10,            // due for repetition, times 1-2 depending on how forgotten it is
-    newWeight: 1,             // never seen
-    weightFloor: 0.02,        // known items: floor + (1 - recall)^2
-    seenTodayFactor: 0.1,     // known items answered today are rarely drawn again
-    // Known items that are not fully mastered get a bonus of  unmasteredWeight x (unmasteredBase + (1 - unmasteredBase) x (1 - mastery)).
-    // The flat part means an item at 99 % still gets almost as much as one at 50 %, so the last few never get stuck.
-    unmasteredWeight: 3,
-    unmasteredBase: 0.6,      // share of the bonus that every not-fully-mastered item gets, however close to mastered it is
-    masteredAt: 0.9999,       // an item with at least this mastery gets no bonus (it is reached at a stability of masteryTargetDays)
+    weightSteepness: 6,       // weight = exp(steepness x (1 - recall)): recall 1 -> 1, 0.75 -> 4.5, 0.5 -> 20, 0 -> 403
+    newRecall: 0.75,          // a never-seen item is drawn as often as an item with this chance of remembering
+    seenTodayFactor: 0.1,     // items answered correctly today are rarely drawn again
     // Mastery shown in the menu
     masteredShare: 0.95,      // the progress bar reaches 100 % when this share of the items is fully mastered (the weakest rest is ignored)
     masteryTargetDays: 30,    // fully mastered at this many days of stability (logarithmic scale)
     masteryRecallBase: 0.5,   // mastery fades with time down to this share of its stability-based value
-    masterAvg: 0.95,          // gold star: average mastery at least this ...
-    masterMin: 0.60,          // ... and no single item below this (0.60 is a stability of about 8 days)
-    saturatedRecall: 0.85     // results tip: shown when every answer had at least this chance of being remembered
+    // Note on the results screen ("you know these well right now, so progress is slow"). It is shown when every answer was right and
+    // had at least tipRecall chance of being remembered, unless the whole pool is already well known:
+    tipRecall: 0.85,          // every answer must have had at least this chance of being remembered
+    tipHideAvg: 0.95,         // hide the note when the pool's average mastery is at least this ...
+    tipHideMin: 0.60          // ... and no single item is below this (0.60 is a stability of about 8 days)
   },
 
   /* ---------- Difficulty ----------
@@ -224,7 +216,7 @@ window.JGQ_SETTINGS = {
 
   /* ---------- Sounds (files are in files.sounds) ---------- */
   audio: {
-    files: {   // after each answer: correct / wrong. Results: success if every answer was right, otherwise verycorrect
+    files: {   // after each answer: correct / wrong. Results: success if every answer was right (not in the flag game, which always plays verycorrect), otherwise verycorrect
       correct: 'sci_fi_select.mp3',
       wrong: 'sci_fi_cancel.mp3',
       verycorrect: 'sci_fi_select_big.mp3',
