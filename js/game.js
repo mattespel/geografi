@@ -2020,14 +2020,16 @@ function fitTag(el, x){
 // Lets a tag rise from the screen point (x, y) and removes it after ms milliseconds
 function floatTag(el, x, y, ms){
   el.style.left = clamp(x, 80, window.innerWidth - 80) + 'px';
-  el.style.top = Math.max(120, y) + 'px';
   el.style.animationDuration = ms + 'ms';
   el.addEventListener('animationend', function(){ el.remove(); });
   // With reduced motion there is no animation and so no animationend: remove it when its time is up
   setTimeout(function(){ el.remove(); }, ms);
   $('tags').appendChild(el);
   enlargeTag(el); fitTag(el, x);
+  el.style.top = tagTop(el, y) + 'px';
 }
+// The tag sits above its point and rises 60 px: leave room for its whole height, also when it has wrapped
+function tagTop(el, y){ return Math.max(el.offsetHeight + 70, y); }
 
 // Pin game: the distance rises from the right place: green = right, yellow = almost, red = too far
 var distanceTag = null;   // { el, v }: the tag and the point on the globe it belongs to
@@ -2037,7 +2039,7 @@ function followDistance(){   // every frame
   var w = G.worldOf(t.v), p = G.screenOf(t.v), half = t.el.offsetWidth/2 + 10;
   t.el.style.visibility = w.z > 1/G.cam.position.z ? '' : 'hidden';   // hidden while the place is behind the globe
   t.el.style.left = clamp(p.x, half, window.innerWidth - half) + 'px';
-  t.el.style.top = Math.max(120, p.y - 14) + 'px';
+  t.el.style.top = tagTop(t.el, p.y - 14) + 'px';
 }
 function flyDistance(c, km, j){
   var p = G.screenOf(vec(c.lat, c.lon)), el = document.createElement('div');
