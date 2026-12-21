@@ -91,7 +91,7 @@ REGION_CATEGORIES.forEach(function(c){ c.list = []; c.state = 'loading'; c.flags
 var OTHER_CATEGORIES = {};
 REGION_CATEGORIES.forEach(function(c){ OTHER_CATEGORIES[c.name] = c; });
 
-// Categories for the pin game (Huvudstäder), shown under "Övrig" like the sea and region categories of the country game.
+// Categories for the pin game (Städer), shown under "Övrig" like the sea and region categories of the country game.
 // An item in platser.js belongs to a category when its  typ  equals the category's typ. The place name goes in  stad,
 // the country or area in  land,  and  svårighet  works as for the capitals. Capitals (no typ) stay in the continents.
 // To add a new kind of place: add a line here, then add the places to platser.js with that typ.
@@ -396,54 +396,30 @@ function buildStars(pxRatio){
 
 // The texture of the month last loaded in full, if that is not the current month (otherwise null)
 function oldMonthTexture(){
-  if(!TEX.monthly) return null;
   var cur = ('0' + (new Date().getMonth() + 1)).slice(-2), last = null;
   try{ last = localStorage.getItem(KEYS.textureMonth); }catch(e){}
   return last && /^\d\d$/.test(last) && last !== cur ? FILES.textureDir + 'earth_' + last + '.avif' : null;
 }
-function textureList(){
-  var m = ('0' + (new Date().getMonth() + 1)).slice(-2);
-  return TEX.monthly ? [FILES.textureDir + 'earth_' + m + '.avif', FILES.textureFallback] : [FILES.textureFallback];
+function textureUrl(){
+  return FILES.textureDir + 'earth_' + ('0' + (new Date().getMonth() + 1)).slice(-2) + '.avif';
 }
 function fullUrl(p){ try{ return new URL(p, location.href).href; }catch(e){ return p; } }
 
-// --- Load timing: one console line per file (time since page start, size, and whether the server compresses it) ---
-var LOADED_AT = {};
-function kb(n){ return Math.round(n/1024).toLocaleString('sv') + ' kB'; }
-function sizeNote(url, isText){
-  var e = performance.getEntriesByName(fullUrl(url)).pop();
-  if(!e) return '';
-  var note = ' · ' + (e.transferSize ? kb(e.transferSize) + ' över nätet' : 'från cache');
-  if(e.decodedBodySize) note += ', ' + kb(e.decodedBodySize) + ' uppackad';
-  if(isText && e.decodedBodySize) note += e.encodedBodySize < e.decodedBodySize*0.9 ? ' (komprimerad)' : ' (OKOMPRIMERAD)';
-  return note;
-}
-function loadLog(label, url){
-  var t0 = performance.now();
-  return function(){
-    var t1 = performance.now();
-    console.info('[laddning] ' + label + ': ' + Math.round(t1 - t0) + ' ms (start ' + Math.round(t0) + ', klar ' + Math.round(t1) +
-      ' ms efter sidstart)' + sizeNote(url, /\.(json|geojson|js)$/.test(url)));
-    return t1;
-  };
-}
+// --- Debug logging lives in debug.js. Without that file every call below does nothing. ---
+var DBG = window.JGQ_DEBUG || {};
+['processingStart', 'processed', 'texture', 'countries', 'noParentShape', 'missingFlag', 'orphans', 'answer'].forEach(function(n){
+  if(!DBG[n]) DBG[n] = function(){};
+});
+if(!DBG.loadLog) DBG.loadLog = function(){ return function(){}; };
+var loadLog = DBG.loadLog;
 // fetch + JSON.parse with timing
 function timedJson(label, url, opts){
   var done = loadLog(label, url);
   return fetch(url, opts).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(gj){
-    LOADED_AT[label] = done();
+    done();
     return gj;
   });
 }
-function processed(label){ console.info('[laddning] ' + label + ' bearbetade: ' + Math.round(performance.now() - LOADED_AT[label]) + ' ms'); }
-// Table of every file the page has fetched so far. Runs when the page has loaded; type jgqResurser() in the console to see it again.
-window.jgqResurser = function(){
-  console.table(performance.getEntriesByType('resource').map(function(e){
-    return { fil: e.name.replace(location.origin + '/', ''), start_ms: Math.round(e.startTime), tid_ms: Math.round(e.duration),
-             nät_kB: Math.round(e.transferSize/1024), uppackad_kB: Math.round(e.decodedBodySize/1024) };
-  }).sort(function(a, b){ return a.start_ms - b.start_ms; }));
-};
-window.addEventListener('load', function(){ setTimeout(window.jgqResurser, 0); });
 
 // Start the downloads that the first screen depends on right away, in parallel with Three.js
 var PREFETCH = {};
@@ -798,29 +774,27 @@ function createGlobe(host, onPlace){
       startDetail();   // no preview to show: the full texture is the only picture there will be
     });
   }
-  function loadTex(i){
-    i = i || 0; var list = textureList();
-    if(!i){ showDetailNote(); startInterim(); }
-    var done = loadLog('Jordtextur', list[i]);
-    new THREE.TextureLoader().load(list[i], function(t){
+  function loadTex(){
+    var url = textureUrl();
+    showDetailNote(); startInterim();
+    var done = loadLog('Jordtextur', url);
+    new THREE.TextureLoader().load(url, function(t){
       done();
-      warmSounds(); fullTexDone(list[i]);
+      warmSounds(); fullTexDone(url);
       t.generateMipmaps = true; t.minFilter = THREE.LinearFilter;
       t.anisotropy = ren.capabilities.getMaxAnisotropy();
       mat.map = t; mat.needsUpdate = true;
       if(preview){ preview.dispose(); preview = null; }
       var max = ren.capabilities.maxTextureSize, im = t.image;
-      console.log('Globe texture ' + list[i] + ': ' + im.width + 'x' + im.height + ', this device\'s max is ' + max + 'px' +
-        (im.width > max ? ' (it will be scaled down)' : ''));
+      DBG.texture(url, im.width, max);
       cv.style.transition = 'opacity .25s'; cv.style.opacity = 1; kick();
       loadNight();   // the lights come last
     }, undefined, function(){
-      if(i + 1 < list.length) return loadTex(i + 1);   // e.g. this month's file is missing: use the default texture
       texFull = true; hideDetailNote();
       if(!preview) mat.color.set(0x9fc3d6);   // with a preview on screen, keep it untinted
       cv.style.opacity = 1; kick();
       loadNight();   // the day texture failed: the lights are still loaded
-      $('msg').textContent = 'Kunde inte ladda ' + fullUrl(FILES.textureFallback) + ' (filen saknas, har fel namn eller kan inte öppnas av webbläsaren).';
+      $('msg').textContent = 'Kunde inte ladda ' + fullUrl(url) + ' (filen saknas, har fel namn eller kan inte öppnas av webbläsaren).';
     });
   }
   // Night-side lights: loaded in the background
@@ -967,14 +941,14 @@ var G, order, idx, results, t0, timerId, currentMode, advanceId, roundRecall = [
 function clock(ms){ var s = Math.floor(ms/1000); return Math.floor(s/60) + ':' + ('0' + (s%60)).slice(-2); }
 function tick(){ $('timer').textContent = clock(Date.now() - t0); }
 
-/* --- Game type (Länder / Huvudstäder), saved in localStorage --- */
+/* --- Game type (Länder / Städer / Flaggor), saved in localStorage --- */
 var gameType = (function(){
   try{ var v = localStorage.getItem(KEYS.gameType); if(UI.gameTypes.some(function(t){ return t.id === v; })) return v; }catch(e){}
   return UI.defaultType;
 })();
 /* --- Game types as strategy objects ---
    The rest of the file asks `game` what to do instead of checking which game is being played.
-   Both games provide the same members:
+   Every game provides the same members:
      id, bodyClass, smoothReset, othersSwitch, modesTitle, progressLabel, scoreLabel, colName, colValue
      lead()                text under the menu title           emptyText()          text on an empty category card
      groupLabel(k)         menu label of a continent           unitWord(n)          'land' / 'länder', 'stad' / 'städer'
@@ -984,7 +958,7 @@ var gameType = (function(){
      difficultyRaw(c)      the item's difficulty value         startView(mode, c)   camera for the first question
      beforeNext()          camera between questions            present(c)           put question c on the screen
      check()               main button, a guess is waiting     resultCell(r)        cell in the results table
-   A third game = another object with these members, an entry in UI.gameTypes and one in GAMES.
+   A new game = another object with these members, an entry in UI.gameTypes and one in GAMES.
    A game that is one board instead of one question at a time (FlagGame) also sets  board: true  (startGame then calls startFlags)
    and  rounds  (how many items one round draws, instead of PLAY.rounds). */
 var CountryGame = {
@@ -1154,7 +1128,7 @@ function fitWidth(view, aspect){
 function loadCountries(){
   var norm = function(s){ return String(s == null ? '' : s).trim().toLowerCase(); };
   return PREFETCH.countries.then(function(gj){
-    LOADED_AT['Länder'] = performance.now();   // processing starts now, not when the file arrived
+    DBG.processingStart('Länder');   // processing starts now, not when the file arrived
     var byName = {}, fields = ['NAME_LONG', 'ADMIN', 'NAME', 'NAME_SV'];   // later fields win, so NAME_SV has the last word
     fields.forEach(function(f){
       (gj.features || []).forEach(function(ft){
@@ -1211,10 +1185,8 @@ function loadCountries(){
       if(!code) return;
       var f = Object.assign({}, c); f.key = 'flagga:' + c.land; f.flag = code; FLAG_LIST.push(f);
     });
-    console.info('Länder: ' + COUNTRY_LIST.length + ' av ' + capitals.length + ' huvudstäder fick en landsform.');
-    if(byCoord.length) console.info('Matchade via huvudstadens position (kontrollera gärna): ' + byCoord.join(', '));
-    if(missing.length) console.info('Ingen landsform i ' + FILES.countries + ', visas som en ring runt huvudstaden: ' + missing.join(', '));
-    processed('Länder');
+    DBG.countries(COUNTRY_LIST.length, capitals.length, byCoord, missing, FILES.countries);
+    DBG.processed('Länder');
     countriesState = 'ok';
   }).catch(function(e){
     countriesState = 'error';
@@ -1236,7 +1208,7 @@ function parentGeometry(cat){
     }
     return false;
   }
-  if(!add(cat.parent)){ console.info('Hittade ingen landsform att tona fram runt ' + cat.name + ' (' + cat.parent.join(', ') + ')'); return null; }
+  if(!add(cat.parent)){ DBG.noParentShape(cat.name, cat.parent); return null; }
   (cat.parentAlso || []).forEach(function(n){ add([n]); });
   return { type: 'MultiPolygon', noRings: true,
            coordinates: [].concat.apply([], feats.map(function(f){ return polygonsOf(f.geometry); })) };
@@ -1254,7 +1226,7 @@ function loadRegionCategory(cat){
       if(r.question) it.question = r.question;
       cat.list.push(it);
     });
-    processed(cat.label);
+    DBG.processed(cat.label);
     cat.state = 'ok';
   }).catch(function(e){
     cat.state = 'error';
@@ -1352,53 +1324,6 @@ $('muteBtn').addEventListener('click', function(){
   this.blur();
 });
 
-/* --- Help box: how the game works. Opened by the info button on the start page. ---
-   The numbers come from settings.js, so the text cannot drift from the rules. The time estimate comes from a simulation
-   of this file's own memory model: 5 rounds a day, about 200 items, a player who knows most answers. */
-function helpHtml(){
-  var rounds = PLAY.rounds,
-      unlocks = DIFF.levels.filter(function(l){ return l.unlockAt > 0; })
-        .map(function(l){ return '<b>' + esc(l.name) + '</b> vid ' + l.unlockAt + '&nbsp;%'; }).join(' och ');
-  return '' +
-    '<h3>Så spelar du</h3>' +
-    '<ul>' +
-      '<li><b>Länder:</b> jorden snurrar till ett land. Välj rätt namn bland tre alternativ. På dator kan du också trycka 1, 2 eller 3.</li>' +
-      '<li><b>Städer:</b> du får ett stadsnamn. Tryck på jordgloben för att sätta din nål, flytta den om det behövs och tryck på Kontrollera svar (eller Mellanslag eller Enter).</li>' +
-      '<li><b>Flaggor:</b> Tryck på en flagga och sedan på ett land för att para ihop dem. Du spelar tills alla är rätt.</li>' +
-    '</ul>' +
-    '<p>Dra för att snurra och nyp eller scrolla för att zooma. På dator kan du också styra med piltangenterna eller WASD.</p>' +
-    '<h3>Svårighet</h3>' +
-    '<p><b>Lätt</b> tar med bara de lättaste länderna, städerna och flaggorna, <b>Medel</b> tar med några till, och <b>Svårt</b> tar med alla länder, städer och flaggor i världen. Inget annat ändras.</p>' +
-    '<h3>Framsteg</h3>' +
-    '<p>Stapeln visar hur väl du kan alla länder, städer eller flaggor i det valda spelläget, på lång sikt. Om du över lite varje dag tar det några veckor att nå 100 %.</p>' +
-    '<h3>Minne</h3>' +
-    '<p>De tre staplarna vid varje kategori visar hur väl du minns den just nu. Fler gröna staplar betyder bättre minne. Minnet bleknar med tiden, så staplarna kan krympa om du pausar några dagar.</p>';
-}
-var helpOpener = null;
-function openHelp(){
-  $('helpBody').innerHTML = helpHtml();
-  $('help').hidden = false;
-  helpOpener = document.activeElement;
-  $('helpBody').scrollTop = 0;
-  $('helpClose').focus();
-}
-function closeHelp(){
-  $('help').hidden = true;
-  if(helpOpener && helpOpener.focus) helpOpener.focus();
-}
-$('infoBtn').addEventListener('click', openHelp);
-$('helpClose').addEventListener('click', closeHelp);
-$('help').addEventListener('click', function(e){ if(e.target === this) closeHelp(); });   // a click on the dark backdrop closes it
-document.addEventListener('keydown', function(e){
-  if($('help').hidden) return;
-  if(e.key === 'Escape'){ e.preventDefault(); closeHelp(); }
-  else if(e.key === 'Tab'){   // keep the focus inside the box: close button <-> the scrollable text
-    var els = [$('helpClose'), $('helpBody')], i = els.indexOf(document.activeElement);
-    e.preventDefault();
-    els[(i + (e.shiftKey ? els.length - 1 : 1)) % els.length].focus();
-  }
-});
-
 /* --- Difficulty level, saved in localStorage --- */
 var level = (function(){
   try{ var v = parseInt(localStorage.getItem(KEYS.level), 10); if(v >= 0 && v < DIFF.levels.length) return v; }catch(e){}
@@ -1439,7 +1364,7 @@ function toast(text){
   clearTimeout(toastId); toastId = setTimeout(function(){ t.classList.remove('on'); }, 4500);
 }
 
-/* --- Capitals / other cities, saved in localStorage --- */
+/* --- Capitals / other places, saved in localStorage --- */
 function isCapital(c){ var t = c[FIELD.type]; return !t || t === FIELD.capital; }
 var othersOn = UI.showOthersSwitch && (function(){ try{ return localStorage.getItem(KEYS.others) === '1'; }catch(e){ return false; } })();
 function othersActive(){ return othersOn && CITIES.some(function(c){ return !isCapital(c); }); }   // on AND there is something to play
@@ -1520,18 +1445,10 @@ function migrateProgress(p, renames){
 }
 if(migrateProgress(progress, RENAMES)) saveProgress();
 
-// Saved entries that no item matches any more (an item that was renamed or removed). They are NOT deleted: they cost nothing, because every
-// total and every draw goes through the item lists and so never looks at them, while deleting could wipe real progress when a list is
-// missing or broken, or when a category (the seas) is only switched off for now. So this only prints them, and only once every list has
-// loaded properly. Add a rename to settings to rescue one.
+// Prints saved entries that no item matches any more (see debug.js), once every list has loaded properly.
 function reportOrphans(){
-  if(!SRS.log || countriesState !== 'ok' || REGION_CATEGORIES.some(function(c){ return c.state !== 'ok'; })) return;
-  var known = {};
-  CITIES.forEach(function(c){ known[c.key] = 1; });
-  COUNTRY_LIST.concat(FLAG_LIST).forEach(function(c){ known[c.key] = 1; });
-  REGION_CATEGORIES.forEach(function(cat){ cat.list.forEach(function(c){ known[c.key] = 1; }); });
-  var orphans = Object.keys(progress).filter(function(k){ return !known[k] && !(!GEO.seas && /^hav:/.test(k)); });
-  if(orphans.length) console.info('[framsteg] ' + orphans.length + ' sparade poster matchar inget objekt (omdöpt eller borttaget?). De ignoreras och raderas inte:', orphans);
+  if(countriesState !== 'ok' || REGION_CATEGORIES.some(function(c){ return c.state !== 'ok'; })) return;
+  DBG.orphans(progress, [CITIES, COUNTRY_LIST, FLAG_LIST].concat(REGION_CATEGORIES.map(function(c){ return c.list; })), !GEO.seas);
 }
 // Progress is stored under item.key (see CITIES above, makeCountryItem and loadRegionCategory).
 function entryOf(c){ return progress[c.key]; }
@@ -1542,7 +1459,7 @@ function recallProbability(e, now){
   return Math.pow(0.5, days / e.stability);
 }
 
-// Chance of remembering right now, for selection. A city last answered wrongly is held down until answered
+// Chance of remembering right now, for selection. An item last answered wrongly is held down until answered
 // correctly again (time alone would give nearly 100 % straight after the answer).
 function recallNow(e, now){
   var r = recallProbability(e, now);
@@ -1570,7 +1487,7 @@ function updateEntry(e, points, now, lapse, scale){
     e.stability = Math.max(SRS.minStability, e.stability * (lapse == null ? SRS.lapseFactor : lapse));
     e.lapses++; e.failed = true;
   } else {
-    // The gain scales with how much had actually been forgotten, so repeating a city
+    // The gain scales with how much had actually been forgotten, so repeating an item
     // right after a correct answer gives little (but never less than SRS.minGain).
     var r = recallProbability(e, now),
         factor = Math.max(1 + (SRS.gain - 1)*(1 - r), 1 + SRS.minGain);
@@ -1587,36 +1504,26 @@ function learn(c, points, lapse, scale){
   var k = c.key, now = Date.now(), before = progress[k],
       oldStab = before ? before.stability : null,
       r = before ? recallProbability(before, now) : null;   // chance of remembering at the moment of the answer
-  roundRecall.push(before ? recallNow(before, now) : null);   // recallNow: a city answered wrongly last time is not "known"
+  roundRecall.push(before ? recallNow(before, now) : null);   // recallNow: an item answered wrongly last time is not "known"
   progress[k] = updateEntry(before, points, now, lapse, scale);
   saveProgress();
-  if(SRS.log){
-    var nf = function(x){ return x.toLocaleString('sv', { maximumFractionDigits:2 }); }, st = progress[k].stability;
-    console.log([
-      k,
-      points === 1 ? (scale != null && scale < 1 ? 'Rätt (' + Math.round(scale*100) + ' % av vinsten)' : 'Rätt') : lapse != null && lapse > SRS.lapseFactor ? 'Gult' : 'Fel',
-      'sannolikhet att minnas ' + (r === null ? '– (ny)' : Math.round(r*100) + ' %'),
-      'stabilitet ' + (oldStab === null ? '–' : nf(oldStab)) + ' → ' + nf(st) + ' dagar' +
-        (oldStab === null ? ' (ny)' : ' (×' + nf(st/oldStab) + ')')
-    ].join(' · '));
-  }
+  DBG.answer(k, points, lapse, scale, r, oldStab, progress[k].stability);
 }
 
 function seenToday(e, now){ return new Date(e.lastSeen).toDateString() === new Date(now).toDateString(); }
 
+// Selection weight: rises exponentially as the chance of remembering falls, with no thresholds.
+// weight = exp(weightSteepness x (1 - recall)): 1 at recall 1, e^weightSteepness at recall 0.
+// A never-seen item weighs the same as an item whose recall is SRS.newRecall.
+function weightFromRecall(r){ return Math.exp(SRS.weightSteepness*(1 - r)); }
 function weightOf(c, now){
   var e = entryOf(c);
-  if(!e) return SRS.newWeight;
-  var r = recallNow(e, now);
-  if(r < SRS.recallHigh) return SRS.dueWeight * (2 - r);   // the worse the memory, the higher the weight
-  // Known right now: a small base weight, plus a bonus for every item that is not fully mastered. The bonus has a flat
-  // part (SRS.unmasteredBase), so an item at 99 % still gets nearly as much as one at 50 %: the last few never get stuck.
-  var m = cityMastery(e, now), w = SRS.weightFloor + Math.pow(1 - r, 2);
-  if(m < SRS.masteredAt) w += SRS.unmasteredWeight*(SRS.unmasteredBase + (1 - SRS.unmasteredBase)*(1 - m));
-  return seenToday(e, now) ? w * SRS.seenTodayFactor : w;
+  if(!e) return weightFromRecall(SRS.newRecall);
+  var w = weightFromRecall(recallNow(e, now));
+  return !e.failed && seenToday(e, now) ? w * SRS.seenTodayFactor : w;   // answered right today: rarely drawn again
 }
 
-// Draw n cities without replacement, weighted (Efraimidis–Spirakis), then shuffle the order
+// Draw n items without replacement, weighted (Efraimidis–Spirakis), then shuffle the order
 function pickWeighted(pool, n){
   var now = Date.now();
   var chosen = pool
@@ -1629,25 +1536,26 @@ function pickWeighted(pool, n){
 
 // 0 (never seen, or 1 day of stability) to 1 (stability of SRS.masteryTargetDays or more), multiplied by
 // min(1, SRS.masteryRecallBase + chance of remembering right now): fades with time, but only after a while.
-function cityMastery(e, now){
+function itemMastery(e, now){
   if(!e) return 0;
   var base = clamp(Math.log(e.stability)/Math.log(SRS.masteryTargetDays), 0, 1);
   return base * Math.min(1, SRS.masteryRecallBase + recallNow(e, now || Date.now()));
 }
 
 
-// Fully mastered (gold star): the pool's average mastery is at least SRS.masterAvg and no item is below SRS.masterMin
-function poolMastered(pool){
+// Pool already well known: its average mastery is at least SRS.tipHideAvg and no item is below SRS.tipHideMin.
+// Only used to decide whether the results screen shows the "you know these well right now" note (see finish)
+function poolWellKnown(pool){
   if(!pool.length) return false;
-  var now = Date.now(), m = pool.map(function(c){ return cityMastery(entryOf(c), now); }),
+  var now = Date.now(), m = pool.map(function(c){ return itemMastery(entryOf(c), now); }),
       avg = m.reduce(function(s, x){ return s + x; }, 0) / m.length;
-  return avg >= SRS.masterAvg && m.every(function(x){ return x >= SRS.masterMin; });
+  return avg >= SRS.tipHideAvg && m.every(function(x){ return x >= SRS.tipHideMin; });
 }
 
 /* --- Menu: the list of game modes is built from the data in platser.js --- */
 function genitive(w){ return /s$/.test(w) ? w : w + 's'; }   // Europa -> Europas, Asien -> Asiens
 
-// Centre and zoom that frame a list of cities: average direction, zoom fitted to the spread (ignoring the ~10% most distant outliers)
+// Centre and zoom that frame a list of places: average direction, zoom fitted to the spread (ignoring the ~10% most distant outliers)
 function viewFor(list){
   if(!window.THREE) return null;   // the menu is drawn before Three.js has loaded
   var sum = new THREE.Vector3();
@@ -1674,7 +1582,7 @@ function buildModes(){
     modes.push({
       id: k, label: isOtherCat(k) ? k : game.groupLabel(k),
       desc: pool.length ? '' : empty, pool: pool, all: by[k],
-      view: viewFor(by[k])   // uses all cities of the continent, so it stays the same on every level
+      view: viewFor(by[k])   // uses all places of the continent, so it stays the same on every level
     });
   });
   return modes;
@@ -1746,7 +1654,7 @@ function barsHtml(pool){
   var avg = averageRecall(pool),
       n = UI.recallBars.filter(function(limit){ return avg >= limit; }).length,
       label = 'Minns just nu: ' + n + ' av ' + UI.recallBars.length + ' staplar';
-  return '<span class="m-bars" role="img" aria-label="' + label + '" title="' + label + '">' +
+  return '<span class="m-bars" role="img" aria-label="' + label + '">' +
     UI.recallBars.map(function(limit, i){ return '<i' + (i < n ? ' class="on"' : '') + '></i>'; }).join('') + '</span>';
 }
 
@@ -1776,14 +1684,14 @@ function quizHtml(q){
 
 /* --- Total mastery over all game types, levels and categories --- */
 // Mean mastery in percent over the best SRS.masteredShare of a game's items (95 %): the weakest remainder is ignored, so 100 % is reachable
-// even when a few items lag behind. It uses cityMastery, the same formula as the menu cards and the results screen.
+// even when a few items lag behind. It uses itemMastery, the same formula as the menu cards and the results screen.
 // Never-seen items count as 0 (they are the first to fall in the ignored part). null while the item lists are still downloading.
 var totalBefore = null;
 function totalMastery(g){
   if(g.isLoading()) return null;
   var now = Date.now(), list = g.trackedItems();
   if(!list.length) return null;
-  var m = list.map(function(c){ return cityMastery(progress[c.key], now); }).sort(function(a, b){ return b - a; }),
+  var m = list.map(function(c){ return itemMastery(progress[c.key], now); }).sort(function(a, b){ return b - a; }),
       k = Math.max(1, Math.min(m.length, Math.ceil(m.length*SRS.masteredShare - 1e-9)));
   return m.slice(0, k).reduce(function(s, x){ return s + x; }, 0)/k*100;
 }
@@ -2035,7 +1943,7 @@ function flagCode(name){
     Object.keys(FLAG_CODES).forEach(function(n){ flagNames[flagKey(n)] = FLAG_CODES[n]; });
   }
   var found = flagNames[flagKey(name)];
-  if(!found) console.info('Ingen flaggkod för "' + name + '", lägg till den i FLAG_CODES.');
+  if(!found) DBG.missingFlag(name);
   return found || null;
 }
 function addFlag(el, code){
@@ -2260,7 +2168,7 @@ function finish(){
   clearInterval(timerId); clearTimeout(advanceId); tick();
   var score = results.reduce(function(s, r){ return s + (r.ok ? 1 : r.half ? 0.5 : 0); }, 0),   // yellow (half) answers count 0.5
       allRight = results.every(function(r){ return r.ok; });
-  play(allRight ? 'success' : 'verycorrect');
+  play(allRight && !game.board ? 'success' : 'verycorrect');   // the flag game often has every answer right: no success sound there
   $('count').textContent = '';   // no stale question counter behind the results
   $('choices').hidden = true;
   $('rTitle').textContent = currentMode.label;
@@ -2269,8 +2177,8 @@ function finish(){
   $('rScore').parentNode.hidden = !!game.board;   // flags: you play until everything is right, so there is no "4 / 5"
   $('rTime').textContent = clock((game.board && FB ? FB.t1 : Date.now()) - t0);
   // The note: only when every answer was right and every item was already well known when it was answered
-  setupInfo(!poolMastered(currentMode.pool) && allRight && roundRecall.length > 0 &&
-            roundRecall.every(function(r){ return r !== null && r >= SRS.saturatedRecall; }));
+  setupInfo(!poolWellKnown(currentMode.pool) && allRight && roundRecall.length > 0 &&
+            roundRecall.every(function(r){ return r !== null && r >= SRS.tipRecall; }));
   $('rH1').textContent = game.colName;
   $('rH2').textContent = game.colValue;
   $('rRows').innerHTML = results.map(function(r){
