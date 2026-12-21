@@ -134,7 +134,7 @@ window.JGQ_SETTINGS = {
     recallBars: [0.45, 0.65, 0.85],      // a category card shows one bar per limit the average recall has reached
     showOthersSwitch: false,             // false = the "Andra städer" switch is hidden and only capitals are played
     tagMobilePx: 600,                    // screens narrower than this use tagScaleMobile
-    tagScaleMobile: 0.9,                 // size of the floating name and flag (1 = as in the stylesheet)
+    tagScaleMobile: 1.4,                 // size of the floating name and flag (1 = as in the stylesheet)
     tagScaleDesktop: 1.3,
     detailNoteDelay: 700                 // ms before "Laddar mer detalj..." appears (so fast loads never flash it)
   },
