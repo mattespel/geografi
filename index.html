@@ -62,12 +62,12 @@ button.icon[aria-pressed="false"] .wave{display:none}
 .choices button.right .k,.choices button.wrong .k{color:rgba(255,255,255,.85);border-color:rgba(255,255,255,.45);background:none}
 @media (pointer:coarse),(max-width:599px){.choices .k{display:none}}
 
-/* Country game: name tag that rises from the country after an answer */
+/* Floating tag after an answer: the country's name, or the distance in the pin game */
 #tags{position:fixed;inset:0;pointer-events:none;z-index:3;overflow:hidden}
 .tag{position:absolute;white-space:nowrap;font:700 clamp(1.2rem,3vw,1.6rem)/1.1 Georgia,"Times New Roman",serif;
   text-shadow:0 1px 3px #000,0 0 10px rgba(0,0,0,.9);animation:tagfly 1.8s ease-out forwards}
 .tag .flag{height:.9em;width:1.2em;margin-right:.4em;vertical-align:-.08em;border-radius:2px;box-shadow:0 0 0 1px rgba(255,255,255,.5),0 1px 6px #000}
-.tag-ok{color:#5ee39a}.tag-no{color:#ff6b5a}
+.tag-ok{color:#5ee39a}.tag-half{color:#f0c040}.tag-no{color:#ff6b5a}
 @keyframes tagfly{
   0%{opacity:0;transform:translate(-50%,-100%)}
   12%{opacity:1}
@@ -166,6 +166,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .actions{display:flex;gap:12px;position:sticky;bottom:0;margin:0 -18px;padding:12px 18px calc(12px + env(safe-area-inset-bottom,0px));background:rgba(10,20,30,.94)}
 .actions button{flex:1;min-width:0;padding-left:12px;padding-right:12px}
 
+/* progress bar on the results screen: same look as on the start page */
+#rProg{--dot:#2c4058;--dot-on:#4cc790;margin:0 0 22px}
+#rProg[hidden]{display:none}
+#rProg .m-progress i{transition:width 1.2s ease-in-out}
+
 /* explanation box on the results screen */
 @keyframes infopulse{0%{box-shadow:0 0 0 0 rgba(255,210,74,.6)}100%{box-shadow:0 0 0 10px rgba(255,210,74,0)}}
 .info-box{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;padding:12px 16px;margin:-6px 0 20px;font-size:.95rem;line-height:1.45;color:var(--ink)}
@@ -175,6 +180,30 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .info-ico{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:var(--gold);
   border:1px solid var(--gold);background:rgba(255,210,74,.14);animation:infopulse 1.6s ease-out .6s 2}
 .info-ico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+
+/* box for a new medal */
+#medal{width:min(320px,calc(100vw - 40px));padding:22px;text-align:center;background:var(--panel);color:var(--ink);
+  border:1px solid var(--gold);border-radius:18px;box-shadow:0 14px 50px rgba(0,0,0,.6);
+  -webkit-user-select:none;user-select:none}
+#medal[open]{animation:medalin .4s cubic-bezier(.3,1.6,.5,1)}
+#medal::backdrop{background:rgba(4,7,13,.6)}
+#medal h2{font:700 1.6rem/1.2 Georgia,serif;margin:4px 0}
+#medal p{margin:6px 0}
+#medal[open]{overflow:hidden}
+.medal-stage{position:relative;display:grid;place-items:center;height:120px}
+.medal-stage::before{content:"";position:absolute;width:190px;height:190px;border-radius:50%;
+  background:repeating-conic-gradient(rgba(255,210,74,.35) 0 10deg,transparent 10deg 30deg);
+  -webkit-mask:radial-gradient(#000 25%,transparent 70%);mask:radial-gradient(#000 25%,transparent 70%);animation:medalrays 9s linear infinite}
+#medalIcon{position:relative;font-size:5rem;line-height:1;animation:medalspin .9s cubic-bezier(.3,1.5,.5,1) both,medalbob 1.8s ease-in-out .9s infinite}
+#medalConfetti i{position:absolute;top:0;width:7px;height:12px;opacity:0;pointer-events:none;animation:medalfall 2.2s ease-in 2}
+#medal h2,#medal p,#medal form{position:relative}
+@keyframes medalrays{to{transform:rotate(360deg)}}
+@keyframes medalspin{from{transform:scale(0) rotateY(-720deg)}}
+@keyframes medalbob{50%{transform:translateY(-6px) scale(1.08)}}
+@keyframes medalfall{0%{opacity:1;transform:translateY(-20px)}100%{opacity:0;transform:translateY(340px) rotate(600deg)}}
+#medalNext{color:var(--dim);font-size:.9rem}
+#medal button{min-width:0;width:100%;margin-top:12px}
+@keyframes medalin{from{opacity:0;transform:scale(.7)}}
 
 /* ---------- Start menu ---------- */
 /* Colours are scoped to #menu, so the game and results screen keep their own palette.
@@ -202,6 +231,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .m-seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px}
 #menu .m-seg button{font:500 15px var(--sans);color:var(--muted);background:none;border:0;border-radius:999px;padding:8px 20px;min-width:0;cursor:pointer}
 #menu .m-seg button[aria-pressed="true"]{background:var(--text);color:var(--bg)}
+
+#menu .m-seg button{white-space:nowrap}
+.m-medal{font-size:1.25em;line-height:0;margin:0 -.12em}   /* bigger, sharp, and the switch keeps its size */
+@media (max-width:440px){#menu .m-seg button{padding:8px 11px}}   /* room for the medals on narrow phones */
 
 /* switch: "Andra städer" */
 .m-switch{position:relative;display:inline-flex;align-items:center;gap:12px;margin-top:18px;cursor:pointer;user-select:none}
@@ -381,6 +414,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <div><strong id="rTime"></strong>tid</div>
     <div id="rGain"><strong id="rGainValue"></strong>framsteg</div>
   </div>
+  <div id="rProg" class="m-mastery">
+    <div class="m-mastery-head"><span id="rProgLabel">Framsteg</span><span class="m-mastery-val"><b id="rProgPct"></b></span></div>
+    <div class="m-barwrap"><div class="m-progress" id="rProgBar" role="progressbar" aria-labelledby="rProgLabel" aria-valuemin="0" aria-valuemax="100"><i id="rProgFill"></i></div></div>
+  </div>
   <div id="rInfoBox" class="info-box" hidden></div>
   <table><thead><tr><th id="rH1">Plats</th><th class="n" id="rH2">Avstånd</th></tr></thead><tbody id="rRows"></tbody></table>
   <div class="actions">
@@ -390,6 +427,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 </div></div>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<dialog id="medal" aria-labelledby="medalTitle">
+  <div id="medalConfetti" aria-hidden="true"></div>
+  <div class="medal-stage" aria-hidden="true"><div id="medalIcon"></div></div>
+  <h2 id="medalTitle">Grattis!</h2>
+  <p id="medalText"></p>
+  <p id="medalNext"></p>
+  <form method="dialog"><button>Fortsätt</button></form>
+</dialog>
 <script src="js/platser.js"></script>
 <script src="js/stars.js"></script>
 <script src="js/constellations.js"></script>
