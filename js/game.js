@@ -1348,7 +1348,7 @@ function curLevel(){ return Math.min(level, maxUnlocked()); }   // a saved level
 function unlockStatus(i){   // where the player stands against the progress needed for level i (i >= 1)
   var pct = totalMastery(game), need = DIFF.levels[i].unlockAt;
   // compared as shown, so a level opens exactly when the bar reaches the number in the message
-  return { open: pct !== null && tenth(medalScale(pct)) >= tenth(medalScale(need)), need: need, pct: pct };
+  return { open: pct !== null && tenth(pct) >= need, need: need, pct: pct };
 }
 function refreshUnlocks(announce){
   if(game.isLoading()) return;   // the lists are still downloading: keep what was saved
@@ -1407,10 +1407,10 @@ function renderLevel(){
 }
 function renderType(){
   renderSeg($('typeSeg'), UI.gameTypes, 'data-t', function(i){ return UI.gameTypes[i].id === gameType; });
-  Array.prototype.forEach.call($('typeSeg').children, function(b, i){   // the highest medal goes after the name
-    var type = UI.gameTypes[i], m = UI.medals[(medals[type.id] | 0) - 1];
-    b.innerHTML = esc(type.name) + (m ? ' <span class="m-medal">' + m.icon + '</span>' : '');
-    if(m) b.setAttribute('aria-label', type.name + ', ' + m.name + 'medalj');
+  Array.prototype.forEach.call($('typeSeg').children, function(b, i){   // a trophy after the name at 100 %
+    var type = UI.gameTypes[i], won = trophies[type.id];
+    b.innerHTML = esc(type.name) + (won ? ' <span class="m-trophy">🏆</span>' : '');
+    if(won) b.setAttribute('aria-label', type.name + ', pokal');
   });
 }
 
@@ -1526,6 +1526,7 @@ function weightOf(c, now){
   var e = entryOf(c);
   if(!e) return weightFromRecall(SRS.newRecall);
   var w = weightFromRecall(recallNow(e, now));
+  if(e.stability > SRS.masteryTargetDays) w *= SRS.masteredWeightFactor;   // already mastered: drawn less often
   return !e.failed && seenToday(e, now) ? w * SRS.seenTodayFactor : w;   // answered right today: rarely drawn again
 }
 
@@ -1639,8 +1640,7 @@ function showMenu(){
   $('choices').hidden = true;
   if(G){ G.highlight(null); G.pinOff = false; }
   flashPending = true;
-  $('medal').close();
-  stopEndBar();
+  $('trophy').close();
   renderMenu();   // refresh mastery after every game
   $('menu').classList.add('on'); document.body.classList.add('ov');
   if(G) G.syncDetailNote();
@@ -1723,46 +1723,34 @@ function todayBaseline(pct){
   }
   return todayBase[gameType];
 }
-/* --- Medals: total progress is split into one stretch per medal. The medals follow the progress, both up and down. --- */
-var medals = (function(){
-  try{ var v = JSON.parse(localStorage.getItem(KEYS.medals)); if(v && typeof v === 'object' && !Array.isArray(v)) return v; }catch(e){}
+/* --- Trophy: a game type has one while its total progress is 100 % --- */
+var trophies = (function(){
+  try{ var v = JSON.parse(localStorage.getItem(KEYS.trophies)); if(v && typeof v === 'object') return v; }catch(e){}
   return {};
 })();
-// Where a total progress sits: which medal is next (tier) and how far it has come towards it (part, 0-100)
-function tierOf(pct){
-  var i = 0;
-  while(i < UI.medals.length - 1 && pct >= UI.medals[i].at - 1e-6) i++;
-  var lo = i ? UI.medals[i-1].at : 0, part = clamp((pct - lo)/(UI.medals[i].at - lo)*100, 0, 100);
-  return { tier: i, part: part >= 100 - 1e-6 ? 100 : part };
-}
-// All stretches laid end to end (0-300 with three medals), so that a change across a medal adds up
-function medalScale(pct){ var t = tierOf(pct); return t.tier*100 + t.part; }
-// Updates the medals of every game type and returns the newly reached ones of the chosen type
-function refreshMedals(){
-  var earned = [];
+// Updates the trophies of every game type; true if the chosen type has just got one
+function refreshTrophies(){
+  var won = false;
   Object.keys(GAMES).forEach(function(id){
-    var pct = totalMastery(GAMES[id]), had = medals[id] | 0, n = 0;
+    var pct = totalMastery(GAMES[id]);
     if(pct === null) return;
-    while(n < UI.medals.length && pct >= UI.medals[n].at - 1e-6) n++;
-    if(n === had) return;
-    medals[id] = n;
-    if(id === gameType) earned = UI.medals.slice(had, n);   // empty when a medal was lost
-    try{ localStorage.setItem(KEYS.medals, JSON.stringify(medals)); }catch(e){}
+    var full = pct >= 100 - 1e-6;
+    if(full === !!trophies[id]) return;
+    trophies[id] = full;
+    if(full && id === gameType) won = true;
+    try{ localStorage.setItem(KEYS.trophies, JSON.stringify(trophies)); }catch(e){}
   });
-  return earned;
+  return won;
 }
 
-// The congratulation box for a new medal (the highest one, if two came at once)
-function showMedal(earned){
-  var m = earned[earned.length - 1], next = UI.medals[medals[gameType]],
-      type = UI.gameTypes.filter(function(t){ return t.id === gameType; })[0];
-  $('medalIcon').textContent = m.icon;
-  $('medalText').textContent = 'Du har fått ' + m.name + 'medaljen i ' + type.name + '!';
-  $('medalNext').textContent = next ? 'Nästa mål: ' + next.name + ' ' + next.icon : 'Du har tagit alla medaljer.';
-  $('medalConfetti').innerHTML = Array.apply(null, Array(28)).map(function(x, i){
+// The congratulation box
+function showTrophy(){
+  var type = UI.gameTypes.filter(function(t){ return t.id === gameType; })[0];
+  $('trophyText').textContent = 'Du har nått 100 % i ' + type.name + '!';
+  $('trophyConfetti').innerHTML = Array.apply(null, Array(28)).map(function(x, i){
     return '<i style="left:' + Math.random()*100 + '%;background:hsl(' + i*47 + ',90%,62%);animation-delay:' + Math.random()*1.2 + 's"></i>';
   }).join('');
-  if(!$('medal').open) $('medal').showModal();
+  if(!$('trophy').open) $('trophy').showModal();
   play('levelup');
 }
 
@@ -1770,12 +1758,9 @@ var flashPending = true;   // the full bar flashes once per visit to the start p
 $('masteryBar').addEventListener('animationend', function(e){ if(e.target === this) this.classList.remove('flash'); });
 function pctText(x){ return x === 100 ? '100' : oneDecimal(x); }   // x is already floored with tenth()
 function tenth(x){ return Math.floor(x*10 + 1e-9)/10; }   // floored to one decimal, as shown (the epsilon keeps 8.5 from becoming 8.4)
-function renderMastery(){   // one bar, for the chosen game type: progress towards the next medal
-  var pct = totalMastery(game), full = pct !== null && pct >= 100 - 1e-6,
-      t0 = pct === null ? null : tierOf(pct), shown = t0 ? tenth(t0.part) : 0,
-      next = t0 && UI.medals[t0.tier];
-  $('masteryLabel').textContent = full ? game.masteredText : !next ? game.progressLabel
-    : game.progressLabel + ' mot ' + next.name;
+function renderMastery(){   // one bar, for the chosen game type: total progress
+  var pct = totalMastery(game), full = pct !== null && pct >= 100 - 1e-6, shown = pct === null ? 0 : tenth(pct);
+  $('masteryLabel').textContent = full ? game.masteredText : game.progressLabel;
   $('masteryPct').textContent = pct === null ? '…' : pctText(full ? 100 : shown) + ' %';
   $('masteryFill').style.width = shown + '%';
   $('masteryBar').setAttribute('aria-valuenow', shown);
@@ -1786,12 +1771,7 @@ function renderMastery(){   // one bar, for the chosen game type: progress towar
     var bar = $('masteryBar'); bar.classList.remove('flash'); void bar.offsetWidth; bar.classList.add('flash');   // restarts the animation
   }
   // "(+3,1 idag)": shown only when today's change is positive
-  // Counted within the current medal level: after a new medal today, from 0 on the new level
-  var gain = 0, t = $('masteryToday');
-  if(pct !== null){
-    var base = tierOf(todayBaseline(pct)), from = base.tier === t0.tier ? tenth(base.part) : base.tier < t0.tier ? 0 : shown;
-    gain = Math.round((shown - from)*10)/10;   // from the displayed (floored) values, so the numbers add up
-  }
+  var gain = pct === null ? 0 : Math.round((shown - tenth(todayBaseline(pct)))*10)/10, t = $('masteryToday');   // from the displayed (floored) values, so the numbers add up
   t.hidden = !(gain >= 0.1);
   if(!t.hidden) t.textContent = '(+' + pctText(gain) + ' idag)';
 }
@@ -1800,54 +1780,13 @@ function renderEndMastery(){
   var pct = totalMastery(game);
   $('rGain').hidden = pct === null || totalBefore === null;
   if($('rGain').hidden) return;
-  var d = Math.round((tenth(medalScale(pct)) - tenth(medalScale(totalBefore)))*10)/10;   // the difference between the numbers as shown
+  var d = Math.round((tenth(pct) - tenth(totalBefore))*10)/10;   // the difference between the numbers as shown
   $('rGainValue').textContent = (d > 0 ? '+' : d < 0 ? '−' : '±') + pctText(Math.abs(d)) + ' %';
 }
 
-// Results screen: the progress bar. It fills from where the round started. A new medal shows its box at once,
-// and the bar starts when the box is closed: to 100 %, flash, then on to the next level.
-var endTimers = [], afterMedal = null;
-function later(fn, ms){ endTimers.push(setTimeout(fn, ms)); }
-function setEndBar(tier, from, to){
-  var fill = $('rProgFill'), m = UI.medals[tier], shown = tenth(to);
-  $('rProgLabel').textContent = game.progressLabel + ' mot ' + m.name;
-  $('rProgPct').textContent = pctText(shown) + ' %';
-  $('rProgBar').setAttribute('aria-valuenow', shown);
-  $('rProgBar').classList.remove('full', 'flash');
-  fill.style.transition = 'none'; fill.style.width = from + '%';
-  void fill.offsetWidth;   // apply the start width before the animation begins
-  fill.style.transition = '';
-  later(function(){ fill.style.width = shown + '%'; }, 400);
-}
-function stopEndBar(){ endTimers.forEach(clearTimeout); endTimers = []; afterMedal = null; }
-function renderEndBar(earned){
-  stopEndBar();
-  var pct = totalMastery(game);
-  $('rProg').hidden = pct === null || totalBefore === null;
-  if($('rProg').hidden){ if(earned.length) showMedal(earned); return; }
-  var a = tierOf(totalBefore), b = tierOf(pct), up = b.tier > a.tier, full = b.part === 100 && a.part < 100;
-  function run(){
-    if(!up && !full){ setEndBar(b.tier, a.tier === b.tier ? a.part : 100, b.part); return; }
-    setEndBar(a.tier, a.part, 100);
-    later(function(){
-      $('rProgBar').classList.add('full', 'flash');
-      if(up) later(function(){ setEndBar(b.tier, 0, b.part); }, 1800);
-    }, 1700);   // 400 ms pause + 1.2 s filling
-  }
-  if(!earned.length){ run(); return; }
-  setEndBar(a.tier, a.part, a.part);   // waits at the start value behind the box
-  afterMedal = run;
-  showMedal(earned);
-}
-$('medal').addEventListener('close', function(){
-  var next = afterMedal; afterMedal = null;
-  if(next && $('end').classList.contains('on')) next();
-});
-
 function renderMenu(){
   refreshUnlocks();
-  var earned = refreshMedals();
-  if(earned.length && totalBefore !== null) showMedal(earned);   // only after playing, e.g. a round left half-way
+  if(refreshTrophies() && totalBefore !== null) showTrophy();   // only after playing, e.g. a round left half-way
   renderMastery();
   renderType();
   renderLevel();
@@ -1877,9 +1816,7 @@ $('levelSeg').addEventListener('click', function(e){
   var i = +b.getAttribute('data-l');
   if(i > maxUnlocked()){   // locked: explain what is needed for the next level (levels open one at a time)
     var next = maxUnlocked() + 1, st = unlockStatus(next);
-    var need = tierOf(st.need), now = st.pct === null ? null : tierOf(st.pct);
-    toast(DIFF.levels[next].name + ' låses upp vid ' + pctText(tenth(need.part)) + ' % mot ' + UI.medals[need.tier].name +
-      (!now ? '.' : ' (nu ' + pctText(tenth(now.part)) + ' % mot ' + UI.medals[now.tier].name + ').'));
+    toast(DIFF.levels[next].name + ' låses upp vid ' + st.need + ' % framsteg' + (st.pct === null ? '.' : ' (nu ' + pctText(tenth(st.pct)) + ' %).'));
     return;
   }
   level = i;
@@ -2295,16 +2232,16 @@ function setupInfo(show){
   if(!show) box.innerHTML = '';
   // the pulsing exclamation mark restarts every time, because the content is rebuilt
   if(show) box.innerHTML = '<span class="info-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg></span>' +
-    '<span>Du har nyss svarat på dessa ' + game.poolUnit(currentMode.pool) + 
-    ' och därför ökar framstegen långsamt. Öka svårigheten eller fortsätt en annan dag.</span>';
+    '<span>Du kan dessa ' + game.poolUnit(currentMode.pool) + ' bra <b>just nu</b>, ' +
+    'och därför ökar framstegen långsamt. Kom tillbaka en annan dag så får du en större boost.</span>';
 }
 
 function finish(){
   clearInterval(timerId); clearTimeout(advanceId); tick();
   var score = results.reduce(function(s, r){ return s + (r.ok ? 1 : r.half ? 0.5 : 0); }, 0),   // yellow (half) answers count 0.5
       allRight = results.every(function(r){ return r.ok; });
-  var earned = refreshMedals();
-  if(!earned.length) play(allRight && !game.board ? 'success' : 'verycorrect');   // a new medal has its own sound   // the flag game often has every answer right: no success sound there
+  var won = refreshTrophies();
+  if(!won) play(allRight && !game.board ? 'success' : 'verycorrect');   // the trophy has its own sound   // the flag game often has every answer right: no success sound there
   $('count').textContent = '';   // no stale question counter behind the results
   $('choices').hidden = true;
   $('rTitle').textContent = currentMode.label;
@@ -2325,7 +2262,7 @@ function finish(){
   G.syncDetailNote();
   renderEndMastery();
   refreshUnlocks(true);   // "Ny nivå upplåst"
-  renderEndBar(earned);
+  if(won) showTrophy();
 }
 
 // Move on to the next question, or to the results. Used by the main button and by the country game's timer.
@@ -2338,7 +2275,7 @@ $('btn').addEventListener('click', function(){
   if(!G.locked){ if(G.guess) game.check(); }
   else advance();
 });
-$('again').addEventListener('click', function(){ stopEndBar(); startGame(currentMode); });
+$('again').addEventListener('click', function(){ startGame(currentMode); });
 $('toMenu').addEventListener('click', function(){
   if(history.state && history.state.jgq === 'game') history.back();   // popstate below shows the menu
   else { G.next(); showMenu(); }
@@ -2355,7 +2292,7 @@ function keyDir(e){ return KEY_DIRS[e.key.length === 1 ? e.key.toLowerCase() : e
 // While the menu is open the keys are left alone, so Tab + Enter works on the menu buttons.
 // In the country game, the number keys pick an alternative.
 document.addEventListener('keydown', function(e){
-  if($('menu').classList.contains('on') || $('medal').open || e.repeat) return;
+  if($('menu').classList.contains('on') || $('trophy').open || e.repeat) return;
   var dir = keyDir(e);
   if(dir && G && !game.board && !e.ctrlKey && !e.metaKey && !e.altKey && !$('end').classList.contains('on')){
     e.preventDefault(); G.setKey(dir, true); return;
