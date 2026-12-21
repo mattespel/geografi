@@ -96,6 +96,7 @@ window.JGQ_SETTINGS = {
   /* ---------- Round, scoring and answer flow ---------- */
   play: {
     rounds: 10,            // questions per round
+    distanceTagMs: 3000,   // pin game: how long the floating distance is shown (ms)
     correctKm: 100,        // pin game: within this distance counts as correct
     nearKm: 200,           // pin game: from correctKm to this the answer is "yellow" (half right on the results page);
                            // the stability factor eases from 1 (no penalty) at correctKm to spacing.lapseFactor here
@@ -129,6 +130,12 @@ window.JGQ_SETTINGS = {
       { id: 'flagga', name: 'Flaggor' }  // the player matches five flags with five country names
     ],
     defaultType: 'land',                 // first visit
+    // Medals, lowest first. at = total progress (%) that earns it; the bar runs 0-100 % between one medal and the next
+    medals: [
+      { at: 33,  name: 'brons',  icon: '🥉' },
+      { at: 67,  name: 'silver', icon: '🥈' },
+      { at: 100, name: 'guld',   icon: '🥇' }
+    ],
     defaultContinents: ['Europa'],       // checked the first time; categories are listed alphabetically
     recallBars: [0.45, 0.65, 0.85],      // a category card shows one bar per limit the average recall has reached
     showOthersSwitch: false,             // false = the "Andra städer" switch is hidden and only capitals are played
@@ -202,6 +209,7 @@ window.JGQ_SETTINGS = {
   /* ---------- localStorage keys (changing one resets that stored value) ---------- */
   keys: {
     progress: 'jordglobsquiz.framsteg.v2',
+    medals: 'jordglobsquiz.medaljer.v1',   // earned medals per game type
     sun: 'jordglobsquiz.sol.v1',
     sound: 'jordglobsquiz.ljud.v1',
     level: 'jordglobsquiz.niva.v1',
@@ -220,7 +228,8 @@ window.JGQ_SETTINGS = {
       correct: 'sci_fi_select.mp3',
       wrong: 'sci_fi_cancel.mp3',
       verycorrect: 'sci_fi_select_big.mp3',
-      success: 'success.mp3'
+      success: 'success.mp3',
+      levelup: 'levelup.mp3'    // a new medal
     }
   },
 
