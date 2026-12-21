@@ -130,12 +130,6 @@ window.JGQ_SETTINGS = {
       { id: 'flagga', name: 'Flaggor' }  // the player matches five flags with five country names
     ],
     defaultType: 'land',                 // first visit
-    // Medals, lowest first. at = total progress (%) that earns it; the bar runs 0-100 % between one medal and the next
-    medals: [
-      { at: 33,  name: 'brons',  icon: '🥉' },
-      { at: 67,  name: 'silver', icon: '🥈' },
-      { at: 100, name: 'guld',   icon: '🥇' }
-    ],
     defaultContinents: ['Europa'],       // checked the first time; categories are listed alphabetically
     recallBars: [0.45, 0.65, 0.85],      // a category card shows one bar per limit the average recall has reached
     showOthersSwitch: false,             // false = the "Andra städer" switch is hidden and only capitals are played
@@ -160,6 +154,7 @@ window.JGQ_SETTINGS = {
     recallAfterLapse: 0.5,    // an item last answered wrongly is held at or below this until answered correctly again
     weightSteepness: 6,       // weight = exp(steepness x (1 - recall)): recall 1 -> 1, 0.75 -> 4.5, 0.5 -> 20, 0 -> 403
     newRecall: 0.75,          // a never-seen item is drawn as often as an item with this chance of remembering
+    masteredWeightFactor: 0.5,   // draw weight x this when stability is above masteryTargetDays
     seenTodayFactor: 0.1,     // items answered correctly today are rarely drawn again
     // Mastery shown in the menu
     masteredShare: 0.95,      // the progress bar reaches 100 % when this share of the items is fully mastered (the weakest rest is ignored)
@@ -209,7 +204,7 @@ window.JGQ_SETTINGS = {
   /* ---------- localStorage keys (changing one resets that stored value) ---------- */
   keys: {
     progress: 'jordglobsquiz.framsteg.v2',
-    medals: 'jordglobsquiz.medaljer.v1',   // earned medals per game type
+    trophies: 'jordglobsquiz.pokaler.v1',   // game types that are at 100 %
     sun: 'jordglobsquiz.sol.v1',
     sound: 'jordglobsquiz.ljud.v1',
     level: 'jordglobsquiz.niva.v1',
@@ -229,7 +224,7 @@ window.JGQ_SETTINGS = {
       wrong: 'sci_fi_cancel.mp3',
       verycorrect: 'sci_fi_select_big.mp3',
       success: 'success.mp3',
-      levelup: 'levelup.mp3'    // a new medal
+      levelup: 'levelup.mp3'    // 100 % progress
     }
   },
 
