@@ -673,6 +673,7 @@ function createGlobe(host, onPlace){
 
     var s = clamp((cam.position.z-1)/3.2, .08, 1)*VIEW.markerScale, c = mk.children;
     for(var n=0; n<c.length; n++) if(c[n].isMesh) c[n].scale.setScalar(c[n].userData.size*s);
+    if(pinFx){ if(animatePin(nowT, s)) busy = true; }
 
     _sunPos.copy(sunLocal).applyQuaternion(globe.quaternion).multiplyScalar(SUN.dist);
     sun.position.copy(_sunPos);
@@ -820,7 +821,36 @@ function createGlobe(host, onPlace){
     for(var i=0; i<=48; i++){ var t=i/48; pts.push(slerp(p,q,w,t).multiplyScalar(1.003 + lift*Math.sin(Math.PI*t))); }
     mk.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color:MARK.arc })));
   }
+  // A pin drops into place and a ring spreads out from it: the guess when it is placed or moved (so a tap that did
+  // not register is noticed before checking), the right place when the answer is shown. With reduced motion the ring
+  // only fades, in place.
+  var PIN_MS = 1200, pinFx = null, ringGeo = new THREE.RingGeometry(.76, 1, 48),
+      calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+  // dots = the meshes of one pin, the solid dot last.
+  function startPinFx(dots, color){
+    var dot = dots[dots.length-1];
+    var ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color:color, transparent:true, opacity:0, depthTest:false, depthWrite:false }));
+    ring.position.copy(dot.position).multiplyScalar(1.004);
+    ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dot.position.clone().normalize());   // flat against the ground
+    ring.userData.size = dot.userData.size;
+    mk.add(ring);
+    pinFx = { dots:dots, ring:ring, t0:performance.now() };
+    kick();
+  }
+  // One frame of the animation (s = the current marker scale); false when it is over
+  function animatePin(now, s){
+    var fx = pinFx;
+    var t = clamp((now - fx.t0)/PIN_MS, 0, 1),
+        drop = Math.pow(1 - Math.min(1, t*2.2), 3), spread = 1 - Math.pow(1 - t, 3);
+    fx.dots.forEach(function(d){ d.scale.setScalar(d.userData.size*s*(calm ? 1 : 1 + 1.2*drop)); });
+    fx.ring.scale.setScalar(fx.ring.userData.size*s*(calm ? 2.6 : 1.5 + 2.7*spread));
+    fx.ring.material.opacity = .65*(1 - t*t);
+    if(t < 1) return true;
+    mk.remove(fx.ring); fx.ring.material.dispose(); pinFx = null;
+    return false;
+  }
   function marks(){
+    pinFx = null;
     while(mk.children.length){
       var m = mk.children[mk.children.length-1]; mk.remove(m);
       if(!m.isMesh) m.geometry.dispose(); m.material.dispose();
@@ -837,6 +867,7 @@ function createGlobe(host, onPlace){
   // Show the answer and frame both pins
   G.reveal = function(ans){
     G.ans = ans; G.locked = true; marks();
+    startPinFx(mk.children.slice(0, 2), MARK.truth);   // marks() adds the two dots of the right place first
     var guess = G.guess, p = vec(guess.lat,guess.lon), q = vec(ans.lat,ans.lon),
         ang = angleBetween(p,q), z = fitZ(ang/2), centre = p.clone().add(q);
     if(ang/2 > Math.acos(1/z)*.92){
@@ -893,7 +924,7 @@ function createGlobe(host, onPlace){
     ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1, -((e.clientY-r.top)/r.height*2-1)), cam);
     var hit = ray.intersectObject(globe)[0]; if(!hit) return;
     G.guess = latlon(globe.worldToLocal(hit.point.clone()));
-    marks(); onPlace(G.guess);
+    marks(); startPinFx(mk.children.slice(-1), MARK.guess); onPlace(G.guess);   // marks() adds the guess last
   }
   cv.addEventListener('pointerdown', function(e){
     cv.setPointerCapture(e.pointerId); G.pts[e.pointerId] = { x:e.clientX, y:e.clientY }; G.target = null; if(G.flight && (!G.flight.zoomOnly || Object.keys(G.pts).length >= 2)){ G.flight = null; land(); }
