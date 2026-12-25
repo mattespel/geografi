@@ -172,8 +172,8 @@ window.JGQ_SETTINGS = {
   difficulty: {
     levels: [
       { name: 'Lätt',  max: 0.30, unlockAt: 0  },   // only the best-known places
-      { name: 'Medel', max: 0.70, unlockAt: 5  },   // known and medium
-      { name: 'Svårt', max: 1.00, unlockAt: 10 }    // everything
+      { name: 'Medel', max: 0.70, unlockAt: 3  },   // known and medium
+      { name: 'Svårt', max: 1.00, unlockAt: 6 }    // everything
       // unlockAt = the progress (%, the bar on the start page) at which the level opens, per game type
     ],
     defaultLevel: 0,                   // index into levels used the first time
