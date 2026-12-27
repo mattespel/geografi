@@ -117,7 +117,7 @@ window.JGQ_SETTINGS = {
     // Share of the normal gain for the 1st, 2nd, 3rd ... flag matched correctly. Flags beyond the end of the list are not learned
     // at all, neither when matched right nor wrong at that point: with four of five solved, the last pair is found by elimination, so
     // clicking it says nothing about what the player knows. (A miss made earlier in the round still counts as a lapse.)
-    gainSteps: [1, 1, 1, 1],
+    gainSteps: [2, 1, 1, 1],
     missMs: 800,                       // how long a wrong (red) line stays on the screen
     doneMs: 2000                       // celebration on the board before the results page
   },
