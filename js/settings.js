@@ -83,7 +83,8 @@ window.JGQ_SETTINGS = {
     fiRegions: 'js/fi_landskap.geojson',
     marine: 'js/oceans-seas.geo.json',
     flags: 'assets/flags/',
-    sounds: 'assets/sounds/'
+    sounds: 'assets/sounds/',
+    factImages: 'assets/images/'
   },
 
   /* ---------- Pin game: marker colours ---------- */
@@ -105,6 +106,13 @@ window.JGQ_SETTINGS = {
     distractorPool: 8,     // wrong alternatives are drawn from this many nearest items (nearby = harder)
     nextDelayOk: 2000,     // country game: ms before the next question after a right answer
     nextDelayWrong: 3000   // ... and after a wrong answer
+  },
+
+  /* ---------- Country game: fun fact box (texts in fun_facts.js) ---------- */
+  funFacts: {
+    chance: 0,             // chance after an answer: 0 = off, 1 = every time (for testing)
+    cooldownDays: 0.01,       // days before the same country's box can be shown again
+    imageExt: '.avif'
   },
 
   /* ---------- Flag game: match flags with country names ----------
@@ -158,7 +166,7 @@ window.JGQ_SETTINGS = {
     seenTodayFactor: 0.1,     // items answered correctly today are rarely drawn again
     // Mastery shown in the menu
     masteredShare: 0.95,      // the progress bar reaches 100 % when this share of the items is fully mastered (the weakest rest is ignored)
-    masteryTargetDays: 30,    // fully mastered at this many days of stability (logarithmic scale)
+    masteryTargetDays: 25,    // fully mastered at this many days of stability (logarithmic scale)
     masteryRecallBase: 0.5,   // mastery fades with time down to this share of its stability-based value
     // Note on the results screen ("you know these well right now, so progress is slow"). It is shown when every answer was right and
     // had at least tipRecall chance of being remembered, unless the whole pool is already well known:
@@ -214,6 +222,7 @@ window.JGQ_SETTINGS = {
     continents: 'jordglobsquiz.valdavarldsdelar.v1',
     extras: 'jordglobsquiz.ovrigt.v1',
     today: 'jordglobsquiz.idag.v1',
+    funFacts: 'jordglobsquiz.funfacts.v1',   // { country: time last shown }
     unlocked: 'jordglobsquiz.upplast.v1'
   },
 
