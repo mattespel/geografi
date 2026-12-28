@@ -158,7 +158,7 @@ window.JGQ_SETTINGS = {
     seenTodayFactor: 0.1,     // items answered correctly today are rarely drawn again
     // Mastery shown in the menu
     masteredShare: 0.95,      // the progress bar reaches 100 % when this share of the items is fully mastered (the weakest rest is ignored)
-    masteryTargetDays: 25,    // fully mastered at this many days of stability (logarithmic scale)
+    masteryTargetDays: 30,    // fully mastered at this many days of stability (logarithmic scale)
     masteryRecallBase: 0.5,   // mastery fades with time down to this share of its stability-based value
     // Note on the results screen ("you know these well right now, so progress is slow"). It is shown when every answer was right and
     // had at least tipRecall chance of being remembered, unless the whole pool is already well known:
