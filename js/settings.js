@@ -83,8 +83,7 @@ window.JGQ_SETTINGS = {
     fiRegions: 'js/fi_landskap.geojson',
     marine: 'js/oceans-seas.geo.json',
     flags: 'assets/flags/',
-    sounds: 'assets/sounds/',
-    factImages: 'assets/images/'
+    sounds: 'assets/sounds/'
   },
 
   /* ---------- Pin game: marker colours ---------- */
@@ -106,13 +105,6 @@ window.JGQ_SETTINGS = {
     distractorPool: 8,     // wrong alternatives are drawn from this many nearest items (nearby = harder)
     nextDelayOk: 2000,     // country game: ms before the next question after a right answer
     nextDelayWrong: 3000   // ... and after a wrong answer
-  },
-
-  /* ---------- Country game: fun fact box (texts in fun_facts.js) ---------- */
-  funFacts: {
-    chance: 0,             // chance after an answer: 0 = off, 1 = every time (for testing)
-    cooldownDays: 0.01,       // days before the same country's box can be shown again
-    imageExt: '.avif'
   },
 
   /* ---------- Flag game: match flags with country names ----------
@@ -222,7 +214,6 @@ window.JGQ_SETTINGS = {
     continents: 'jordglobsquiz.valdavarldsdelar.v1',
     extras: 'jordglobsquiz.ovrigt.v1',
     today: 'jordglobsquiz.idag.v1',
-    funFacts: 'jordglobsquiz.funfacts.v1',   // { country: time last shown }
     unlocked: 'jordglobsquiz.upplast.v1'
   },
 
