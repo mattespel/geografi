@@ -252,28 +252,13 @@ function smallRings(geom){
   polys.forEach(function(p){
     var sum = new THREE.Vector3();
     p[0].forEach(function(q){ sum.add(vec(q[1], q[0])); });
-    var c = sum.normalize(), pts = p[0].map(function(q){ return vec(q[1], q[0]); }),
+    var c = sum.normalize(), r = p[0].reduce(function(m, q){ return Math.max(m, angleBetween(c, vec(q[1], q[0]))); }, 0),
         g = groups.filter(function(g){ return angleBetween(g.ctr, c) < GEO.ringGroupDeg*R; })[0];
-    if(g) g.pts = g.pts.concat(pts);
-    else groups.push({ ctr: c, pts: pts });
+    if(g) g.rad = Math.max(g.rad, angleBetween(g.ctr, c) + r);
+    else groups.push({ ctr: c, rad: r });
   });
-  return groups.map(function(g){
-    var circle = enclosingCircle(g.pts);
-    return { ctr: circle.ctr, rad: Math.max(circle.rad + GEO.ringMarginDeg*R, GEO.ringMinDeg*R) };
-  });
-}
-// Smallest circle around a set of unit vectors (close approximation): the centre takes ever smaller steps towards the farthest point
-function enclosingCircle(pts){
-  var ctr = pts[0].clone(), rad = 0;
-  function farthest(){
-    var best = pts[0];
-    rad = 0;
-    pts.forEach(function(v){ var d = angleBetween(ctr, v); if(d > rad){ rad = d; best = v; } });
-    return best;
-  }
-  for(var i = 1; i <= 200; i++) ctr.lerp(farthest(), 1/(i + 1)).normalize();
-  farthest();   // the radius for the final centre
-  return { ctr: ctr, rad: rad };
+  groups.forEach(function(g){ g.rad = Math.max(g.rad + GEO.ringMarginDeg*R, GEO.ringMinDeg*R); });
+  return groups;
 }
 // Circle on the sphere as line segments, appended to pos
 function ringSegments(g, pos){
@@ -1029,7 +1014,7 @@ var CountryGame = {
   inPlay: function(){ return true; },
   difficultyRaw: function(c){ return c[FIELD.countryDifficulty] != null ? c[FIELD.countryDifficulty] : c[FIELD.difficulty]; },
   startView: function(mode){ return mode.view; },
-  beforeNext: function(){ $('tags').textContent = ''; G.next(currentMode.view); },
+  beforeNext: function(){ G.next(currentMode.view); },
   present: function(c){
     var cat = c.cat, info = infoOf(c), hiColor = colorOf(cat);
     $('city').textContent = c.question || cat.question;
@@ -1315,8 +1300,7 @@ function choicesFor(c){
   order.slice(0, idx).forEach(function(o){ used[o.land] = true; });
   var near = group.filter(function(o){ return o.land !== c.land; })
         .map(function(o){ return { land: o.land, d: angleBetween(me, infoOf(o).view.ctr) }; })
-        .sort(function(a, b){ return a.d - b.d; })
-        .filter(function(o, i, all){ return all.findIndex(function(x){ return x.land === o.land; }) === i; }),   // no name twice
+        .sort(function(a, b){ return a.d - b.d; }),
       fresh = near.filter(function(o){ return !used[o.land]; }),
       picked = shuffle(fresh.slice(0, PLAY.distractorPool)).slice(0, need);
   if(picked.length < need) picked = picked.concat(near.filter(function(o){ return used[o.land]; }).slice(0, need - picked.length));
