@@ -200,18 +200,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 #trophy button{min-width:0;width:100%;margin-top:12px}
 @keyframes trophyin{from{opacity:0;transform:scale(.7)}}
 
-/* ---------- Country game: fun fact box ---------- */
-#funfact{width:min(400px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:0;overflow:auto;background:var(--panel);color:var(--ink);
-  border:1px solid var(--line);border-radius:18px;box-shadow:0 14px 50px rgba(0,0,0,.6)}
-#funfact[open]{animation:trophyin .35s cubic-bezier(.3,1.4,.5,1)}
-#funfact::backdrop{background:rgba(4,7,13,.6)}
-#funfact img{display:block;width:100%;aspect-ratio:16/9;max-height:40dvh;object-fit:cover}
-#funfact img[hidden]{display:none}
-.ff-body{padding:16px 20px 20px}
-#funfact h2{font:700 1.5rem/1.2 Georgia,"Times New Roman",serif;margin:0 0 8px}
-#funfact p{margin:0 0 18px;line-height:1.5}
-#funfact button{width:100%}
-
 /* ---------- Start menu ---------- */
 /* Colours are scoped to #menu, so the game and results screen keep their own palette.
    The start page is dark only, like the game behind it. No web fonts: system stacks only. */
@@ -437,16 +425,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   <p id="trophyText"></p>
   <form method="dialog"><button>Fortsätt</button></form>
 </dialog>
-<dialog id="funfact" aria-labelledby="factTitle" aria-describedby="factText">
-  <img id="factImg" alt="">
-  <div class="ff-body">
-    <h2 id="factTitle"></h2>
-    <p id="factText"></p>
-    <form method="dialog"><button autofocus>Fortsätt</button></form>
-  </div>
-</dialog>
 <script src="js/platser.js"></script>
-<script src="js/fun_facts.js"></script>
 <script src="js/stars.js"></script>
 <script src="js/constellations.js"></script>
 <script src="js/settings.js"></script>
